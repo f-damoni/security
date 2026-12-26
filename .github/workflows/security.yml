@@ -59,6 +59,7 @@ jobs:
   scan:
     name: Security scan (must pass)
     runs-on: ubuntu-latest
+    timeout-minutes: 10       # stop a hung job instead of running for 6 hours (default)
     permissions:
       contents: read
       security-events: write   # allowed to upload results to the Security tab
@@ -101,6 +102,7 @@ jobs:
   demo-bad:
     name: Demo - scan bad examples (expected to fail)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     continue-on-error: true
     permissions:
       contents: read
@@ -123,12 +125,14 @@ jobs:
           exit "$FAIL"
 
       # Whole repo, so the bad findings also show in the Security tab.
+      # Only from main: on a pull request GitHub would count the demo findings as
+      # "new problems" and add a red "Trivy" check to the PR.
       - name: Trivy - SARIF for the Security tab
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         run: $TRIVY "$TRIVY_IMAGE" config -q --format sarif -o trivy.sarif .
 
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           sarif_file: trivy.sarif
           category: trivy-demo-bad
@@ -141,6 +145,7 @@ jobs:
     name: Terraform plan
     needs: scan                # only runs if the security scan passed
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}   # read-only identity
     permissions:
@@ -223,6 +228,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: azure-dev     # the job pauses here until you approve
+    timeout-minutes: 30        # counts after approval; waiting for approval doesn't count
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}   # deploy identity
     permissions:
