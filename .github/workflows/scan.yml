@@ -1,0 +1,96 @@
+# =============================================================================
+# REUSABLE WORKFLOW: code checks for the whole repo. Called by security.yml.
+#   Trivy  : insecure Terraform settings + secrets in any file
+#   zizmor : security problems in the GitHub workflows and actions themselves
+#   fmt    : all Terraform code uses the standard layout; bootstrap is valid
+# Results: table on the run Summary + alerts in Security -> Code scanning.
+# =============================================================================
+name: scan (reusable)
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
+
+env:
+  # Scanner images, pinned by digest (sha256): nobody can swap what runs by re-pushing a tag.
+  TRIVY_IMAGE: aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
+  ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+  # Scanners run in Docker with the repo mounted at the same path as on the runner,
+  # so the Security tab links each finding to the right file.
+  DOCKER_RUN: docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }}
+
+jobs:
+  scan:
+    name: Code checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10       # stop a hung job instead of running for 6 hours (default)
+    permissions:
+      contents: read
+      security-events: write   # allowed to upload results to the Security tab
+    steps:
+      # The scanners read the files, so the code is needed here.
+      # Pinned by commit SHA; persist-credentials: false = no GitHub token left on disk.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Trivy table (severity, line, problem, fix) on the run Summary.
+      #   misconfig = insecure settings in Terraform
+      #   secret    = passwords, keys, tokens in ANY file (also catches what push protection missed)
+      # --exit-code 1 = fail the job if anything is found.
+      - name: Trivy - settings and secrets
+        run: |
+          echo "## Trivy - settings and secrets" >> "$GITHUB_STEP_SUMMARY"
+          $DOCKER_RUN "$TRIVY_IMAGE" fs -q --scanners misconfig,secret --exit-code 1 \
+            --format template --template "@scripts/table.tpl" . \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # zizmor: injection risks, unsafe triggers, broad permissions, unpinned actions.
+      # The pipeline can deploy to Azure, so it must be safe itself.
+      # "if: always()" = run every check even when an earlier one failed.
+      - name: zizmor - workflows and actions
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}   # read-only; lets zizmor check actions for known issues
+        run: |
+          echo "## zizmor - workflows and actions" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          $DOCKER_RUN -e GH_TOKEN "$ZIZMOR_IMAGE" --format plain . | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      # Terraform layout for the whole repo + bootstrap check (no Azure login needed).
+      # Fix layout locally with: terraform fmt -recursive
+      - uses: $/.github/actions/terraform-setup
+        if: always()
+        with:
+          working-directory: azure/0-bootstrap
+          backend: "false"
+      - name: Terraform format check
+        if: always()
+        run: terraform fmt -check -recursive -diff
+
+      # Same scans as SARIF, for Security -> Code scanning (free for public repos).
+      # One fixed category per tool, so fixed problems close by themselves on the next scan.
+      - name: SARIF for the Security tab
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $DOCKER_RUN "$TRIVY_IMAGE" fs -q --scanners misconfig,secret --format sarif -o trivy.sarif .
+          $DOCKER_RUN -e GH_TOKEN "$ZIZMOR_IMAGE" --format sarif . > zizmor.sarif || true
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always()
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always()
+        with:
+          sarif_file: zizmor.sarif
+          category: zizmor
