@@ -11,12 +11,12 @@ Learning kit for security scanning of Azure Terraform in CI/CD. The owner is a D
 ## Layout
 - `azure/<n>-<topic>/bad/main.tf` is intentionally insecure and must fail the scan.
 - `azure/<n>-<topic>/good/main.tf` is the fixed version and must pass.
-- `scripts/scan.sh <folder>` runs checkov in Docker.
-- `.github/workflows/security.yml` is the CI scan of `azure/`; `bad` folders are skipped.
+- `scripts/scan.sh <folder>` runs Trivy in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix.
+- `.github/workflows/security.yml` is the CI scan of `azure/` with Trivy: `gate` (bad skipped, must pass) and `demo-bad`; results go to the run Summary and the Security tab (SARIF).
 
 ## Rules
 - Never run `terraform apply` or deploy anything to Azure. This kit only scans code.
-- A check that isn't fixed gets `#checkov:skip=<ID>:<reason>` inside the resource. Start the reason with `COST dev -` when the skip is there to save money.
+- Scanner is Trivy only (no checkov). A finding that isn't fixed gets `#trivy:ignore:<ID>` directly above the resource, with the reason in a comment line above the ignores. Say `COST dev` when it is ignored to save money.
 - In `good` examples, use the cheapest secure option: Standard/LRS, Free tiers, small SKUs, tags `env` and `cost-center`.
 - After changing an example, run `bash scripts/scan.sh` on both `bad` and `good`: bad must FAIL, good must PASS.
 - On Windows Git Bash, Docker volume paths need `MSYS_NO_PATHCONV=1` and `pwd -W` (scan.sh already does this).

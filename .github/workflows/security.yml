@@ -10,48 +10,74 @@ permissions:
   contents: read           # least privilege for the GITHUB_TOKEN
 
 env:
-  CHECKOV_IMAGE: bridgecrew/checkov:3.4.17   # pinned version, update on purpose
+  TRIVY_IMAGE: aquasec/trivy:0.74.0   # pinned version, update on purpose
+  # same path inside the container as on the runner, so SARIF points at real repo files
+  TRIVY: docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }}
 
 jobs:
   # Blocks the PR if the real code (everything except "bad" folders) has findings.
   gate:
     name: Scan Azure Terraform (must pass)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload results to the Security tab
     steps:
       - uses: actions/checkout@v5
 
-      - name: Checkov
+      - name: Trivy - table with severity, line and fix
         run: |
-          docker run --rm -v "$PWD:/src" "$CHECKOV_IMAGE" \
-            -d /src/azure --skip-path bad --compact --quiet \
-            -o cli -o github_failed_only \
-            --output-file-path console,/src/checkov.md
+          echo "## Real code (must pass)" >> "$GITHUB_STEP_SUMMARY"
+          $TRIVY "$TRIVY_IMAGE" config -q --skip-dirs "**/bad" --exit-code 1 \
+            --format template --template "@scripts/table.tpl" azure \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Show results on the run page
+      - name: Trivy - SARIF for the Security tab
         if: always()
-        run: cat checkov.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          $TRIVY "$TRIVY_IMAGE" config -q --skip-dirs "**/bad" \
+            --format sarif -o trivy.sarif azure
 
-  # Demo only: scans the "bad" examples so you can see what a failure looks like.
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-real-code
+
+  # Demo only: scans the "bad" examples so you can see what findings look like.
   # continue-on-error keeps it from turning the whole run red.
   demo-bad:
     name: Demo - scan bad examples (expected to fail)
     runs-on: ubuntu-latest
     continue-on-error: true
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@v5
 
-      - name: Checkov on bad examples
+      - name: Trivy - table with severity, line and fix
         run: |
+          FAIL=0
           for d in azure/*/bad; do
-            echo "## $d" >> report.md
-            docker run --rm -v "$PWD:/src" "$CHECKOV_IMAGE" \
-              -d "/src/$d" --compact --quiet \
-              -o cli -o github_failed_only \
-              --output-file-path console,/src/tmp.md || FAIL=1
-            cat tmp.md >> report.md
+            echo "## $d" >> "$GITHUB_STEP_SUMMARY"
+            $TRIVY "$TRIVY_IMAGE" config -q --exit-code 1 \
+              --format template --template "@scripts/table.tpl" "$d" \
+              | tee -a "$GITHUB_STEP_SUMMARY" || FAIL=1
           done
-          exit "${FAIL:-0}"
+          exit "$FAIL"
 
-      - name: Show results on the run page
+      - name: Trivy - SARIF for the Security tab
         if: always()
-        run: cat report.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          mkdir -p sarif
+          for d in azure/*/bad; do
+            $TRIVY "$TRIVY_IMAGE" config -q --format sarif \
+              -o "sarif/$(basename "$(dirname "$d")").sarif" "$d"
+          done
+
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: sarif
+          category: trivy-demo-bad
