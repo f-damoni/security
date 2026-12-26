@@ -17,19 +17,24 @@ Example output:
 Accepted findings in `good/main.tf` use `#trivy:ignore:<ID>` directly above the
 resource, with the reason in a comment (mostly to save cost in dev).
 
-## CI/CD (GitHub Actions)
-`.github/workflows/security.yml` runs on every pull request, on push to `main`,
-and from the **Run workflow** button. Free GitHub runners.
+## CI/CD - one workflow: scan, plan, approve, apply
+`.github/workflows/security.yml`, on free GitHub runners. Azure login uses OIDC, so
+no passwords are stored in GitHub.
 
-| Job | Scans | Result |
-|---|---|---|
-| `gate` | everything except `bad/` | must pass, otherwise the PR is blocked |
-| `demo-bad` | only `bad/` | fails on purpose to show findings; doesn't block |
+| When | What runs |
+|---|---|
+| Pull request | security scan -> `terraform plan`, posted as a comment on the PR |
+| Merge to `main` | scan -> plan -> **waits for your Approve** -> `terraform apply` |
+| Actions -> Run workflow | same as merge to `main` |
+
+The plan shows each resource as **add**, **change** or **delete**, with the full plan
+under "Full plan".
 
 Where to see results:
-- **Actions → run → Summary**: table with severity, line, problem, fix
-- **Security → Code scanning**: every finding as an alert, linked to the exact line
-- **Pull requests**: new findings are annotated on the changed line
+- **Pull request**: plan comment; new findings marked on the changed line
+- **Actions -> run -> Summary**: findings table (severity, line, problem, fix) and the plan
+- **Security -> Code scanning**: every finding as an alert, linked to the exact line
+- **Approve**: Actions -> run -> "Review deployments" -> azure-dev -> Approve
 
-To block merges: Settings → Branches → add a rule for `main` → require the
-`Scan Azure Terraform (must pass)` check.
+Azure: resource group `rg-security-demo` (North Europe), Terraform state in
+`sttfstate37fecb`. Cost: a few cents a month.
