@@ -1,23 +1,29 @@
 # CLAUDE.md
 
-Learning kit for security scanning of Azure Terraform in CI/CD. The owner is a DevOps engineer.
+Learning kit for security scanning and deployment of Azure Terraform in CI/CD. The owner is a DevOps engineer.
 
 ## How to work here
 - Go step by step, one small example at a time. Finish and explain a step before starting the next one.
 - Keep it minimal: as few files as possible, and delete anything that isn't needed.
+- Follow security best practice everywhere: least privilege, separate identities for plan (read-only) and deploy (approval only), OIDC with no stored secrets, actions pinned by commit SHA, images pinned by digest, `persist-credentials: false`, per-job `permissions`.
 - Use free tools only. Low Azure cost matters a lot.
 - Don't add AKS until the owner asks for it.
 
 ## Layout
-- `azure/<n>-<topic>/bad/main.tf` is intentionally insecure and must fail the scan.
-- `azure/<n>-<topic>/good/main.tf` is the fixed version and must pass.
+- `azure/0-bootstrap` - state storage and the pipeline identities (applied locally, once).
+- `azure/1-storage/good` - the code the pipeline deploys. Must pass the scan.
+- No `bad` examples for now (removed on request); add them back only if the owner asks.
 - `scripts/scan.sh <folder>` runs Trivy in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix.
-- `.github/workflows/security.yml` is the CI scan of `azure/` with Trivy: `gate` (bad skipped, must pass) and `demo-bad`; results go to the run Summary and the Security tab (SARIF).
+- `.github/workflows/security.yml` is the only workflow: Trivy scan -> terraform plan (posted on the PR) -> apply on `main` after approval in the `azure-dev` environment. Only `azure/1-storage/good` is deployed.
 
 ## Rules
-- Never run `terraform apply` or deploy anything to Azure. This kit only scans code.
+- Never run `terraform apply` locally. Changes reach Azure only through the pipeline, after the owner approves. The one exception is `azure/0-bootstrap` (state storage + the pipeline's own identities), which an admin applies locally and only with the owner's go-ahead.
+- All Azure resources are managed by Terraform, not created by hand with the CLI or portal.
+- Azure: subscription "Subscription real", resource group `rg-security-demo`, region `northeurope` (westeurope refuses new resources). State in storage account `sttfstate37fecb`, container `tfstate`. GitHub logs in with OIDC, no secrets. Two apps, both managed in `azure/0-bootstrap`: `github-security-demo-plan` (Reader on the resource group, trusted from PRs and `main`) and `github-security-demo-deploy` (Contributor, trusted only from the `azure-dev` environment); both have Storage Blob Data Contributor on the `tfstate` container only. Client IDs are repo variables `AZURE_PLAN_CLIENT_ID` / `AZURE_DEPLOY_CLIENT_ID`.
+- This repo uses GitHub's immutable OIDC subject: `repo:f-damoni@313397671/security@1513068270:<context>`. Federated credentials must use that form, not `repo:f-damoni/security:...`.
 - Scanner is Trivy only (no checkov). A finding that isn't fixed gets `#trivy:ignore:<ID>` directly above the resource, with the reason in a comment line above the ignores. Say `COST dev` when it is ignored to save money.
 - In `good` examples, use the cheapest secure option: Standard/LRS, Free tiers, small SKUs, tags `env` and `cost-center`.
-- After changing an example, run `bash scripts/scan.sh` on both `bad` and `good`: bad must FAIL, good must PASS.
+- After changing Terraform code, run `bash scripts/scan.sh <folder>`: it must PASS.
 - On Windows Git Bash, Docker volume paths need `MSYS_NO_PATHCONV=1` and `pwd -W` (scan.sh already does this).
-- The parent folder `C:\Users\Lenovo` is a git repo that holds secrets (.ssh, .aws, .kube). Never commit or push from it. This folder has to become its own repo before it goes to GitHub.
+- This folder is its own repo (github.com/f-damoni/security, public). The parent folder `C:\Users\Lenovo` is a separate git repo that holds secrets (.ssh, .aws, .kube): never commit or push from it.
+- Make changes on a branch and open a pull request; don't push straight to `main`.

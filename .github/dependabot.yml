@@ -1,0 +1,13 @@
+# Dependabot (free): once a week it checks for newer versions of what we pin
+# and opens a pull request to update it. The pipeline then scans and plans that PR.
+version: 2
+updates:
+  # GitHub Actions used in .github/workflows (pinned by commit SHA)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+
+  # Terraform providers (azurerm, azuread)
+  - package-ecosystem: terraform
+    directories: ["/azure/0-bootstrap", "/azure/1-storage/good"]
+    schedule: { interval: weekly }

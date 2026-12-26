@@ -1,1 +1,16 @@
-reports/
+# Terraform files that must never be committed.
+# (.gitignore comments must be on their own line.)
+
+# downloaded providers - big, rebuilt by "terraform init"
+.terraform/
+# state and its backups can contain secrets; state lives in Azure Storage
+*.tfstate
+*.tfstate.*
+# saved plans can contain secrets too
+*.tfplan
+# local-only overrides and logs
+*_override.tf
+plan.log
+apply.log
+
+# Note: .terraform.lock.hcl IS committed - it pins the exact provider versions.
