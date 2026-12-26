@@ -15,7 +15,7 @@ terraform {
     resource_group_name  = "rg-security-demo"
     storage_account_name = "sttfstate37fecb"
     container_name       = "tfstate"
-    key                  = "1-storage.tfstate"   # file name of this project's state
+    key                  = "1-storage.tfstate" # file name of this project's state
     use_azuread_auth     = true
   }
 }
@@ -28,8 +28,8 @@ provider "azurerm" {
       data_plane_available = false
     }
   }
-  storage_use_azuread             = true    # talk to storage with Entra ID, not keys
-  resource_provider_registrations = "none"  # don't change subscription-wide settings
+  storage_use_azuread             = true   # talk to storage with Entra ID, not keys
+  resource_provider_registrations = "none" # don't change subscription-wide settings
   # Login (tenant, subscription, identity) comes from ARM_* variables in the pipeline.
 }
 
@@ -45,22 +45,22 @@ data "azurerm_resource_group" "rg" {
 #trivy:ignore:AZU-0057
 #trivy:ignore:AZU-0058
 resource "azurerm_storage_account" "sa" {
-  name                = "stsecdemo37fecb"   # must be unique in all of Azure, lowercase, max 24
+  name                = "stsecdemo37fecb" # must be unique in all of Azure, lowercase, max 24
   resource_group_name = data.azurerm_resource_group.rg.name
-  location            = "northeurope"       # westeurope refused new resources on this subscription
+  location            = "northeurope" # westeurope refused new resources on this subscription
 
   # --- cost ---
-  account_tier             = "Standard"  # cheapest tier
-  account_replication_type = "LRS"       # 3 copies in one datacenter; cheapest, fine for dev
+  account_tier             = "Standard" # cheapest tier
+  account_replication_type = "LRS"      # 3 copies in one datacenter; cheapest, fine for dev
 
   # --- encryption in transit ---
-  https_traffic_only_enabled = true      # fixes: HTTP allowed
-  min_tls_version            = "TLS1_2"  # fixes: old TLS version
+  https_traffic_only_enabled = true     # fixes: HTTP allowed
+  min_tls_version            = "TLS1_2" # fixes: old TLS version
 
   # --- who can get in ---
-  allow_nested_items_to_be_public = false  # fixes: anonymous blob access
-  public_network_access_enabled   = false  # fixes: open to the internet
-  shared_access_key_enabled       = false  # no account keys; Entra ID login + RBAC only
+  allow_nested_items_to_be_public = false # fixes: anonymous blob access
+  public_network_access_enabled   = false # fixes: open to the internet
+  shared_access_key_enabled       = false # no account keys; Entra ID login + RBAC only
 
   # --- encryption at rest ---
   infrastructure_encryption_enabled = true # second layer of encryption, no extra cost
@@ -77,6 +77,6 @@ resource "azurerm_storage_account" "sa" {
   # --- firewall: block everything by default ---
   network_rules {
     default_action = "Deny"
-    bypass         = ["AzureServices"]   # trusted Azure services (e.g. backup) still work
+    bypass         = ["AzureServices"] # trusted Azure services (e.g. backup) still work
   }
 }

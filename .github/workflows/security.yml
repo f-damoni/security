@@ -123,10 +123,24 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
+      # Code quality gate, before touching Azure:
+      #   fmt -check : all Terraform files use the standard layout (fix locally: terraform fmt -recursive azure)
+      #   validate   : the bootstrap code is valid (syntax, references, types). No Azure login needed.
+      - name: Format check and validate bootstrap
+        run: |
+          terraform fmt -check -recursive -diff azure
+          terraform -chdir=azure/0-bootstrap init -backend=false -input=false > /dev/null
+          terraform -chdir=azure/0-bootstrap validate -no-color
+
       # Download the Azure provider and connect to the state file in Azure Storage.
       - name: Init
         working-directory: ${{ env.TF_DIR }}
         run: terraform init -input=false
+
+      # Check the code that is deployed is valid before planning it.
+      - name: Validate
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform validate -no-color
 
       # Compare the code with what's in Azure. Saves the result to "tfplan".
       # -lock-timeout: wait up to 5 min if another run is using the state.
