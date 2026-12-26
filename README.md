@@ -26,8 +26,9 @@ no passwords are stored in GitHub.
 | Merge to `main` | scan -> plan -> **waits for your Approve** -> `terraform apply` |
 | Actions -> Run workflow | same as merge to `main` |
 
-The plan shows each resource as **add**, **change** or **delete**, with the full plan
-under "Full plan".
+Plan and apply show the same summary: the result line, a table with each resource as
+**add**, **change** or **delete**, and the full output folded. The apply job saves a
+plan and applies exactly that file, so the summary is precisely what changed.
 
 Where to see results:
 - **Pull request**: plan comment; new findings marked on the changed line

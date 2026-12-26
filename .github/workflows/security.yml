@@ -133,33 +133,12 @@ jobs:
           terraform plan -input=false -no-color -lock-timeout=5m \
             -out=tfplan | tee plan.txt
 
-      # Build a short, readable summary:
-      #   - the "Plan: X to add, Y to change, Z to destroy" line
-      #   - a table with one row per resource and its action
-      #   - the full plan, folded so it doesn't take up the whole page
+      # Short summary: result line, table of resources (add / change / delete), full plan folded.
+      # Same script as the apply job, so both summaries look the same.
       - name: Summary - what will be added, changed or deleted
         working-directory: ${{ env.TF_DIR }}
         run: |
-          {
-            echo "## Terraform plan"
-            echo
-            echo '```'
-            grep -E "^Plan:|^No changes" plan.txt || true
-            echo '```'
-            echo
-            echo "| Action | Resource |"
-            echo "|---|---|"
-            terraform show -json tfplan | jq -r '.resource_changes[]
-              | select(.change.actions != ["no-op"] and .change.actions != ["read"])
-              | "| \(.change.actions | join(" + ") | sub("create";"➕ add") | sub("delete";"🗑️ delete") | sub("update";"✏️ change")) | `\(.address)` |"'
-            echo
-            echo "<details><summary>Full plan</summary>"
-            echo
-            echo '```'
-            sed -n '/Terraform will perform/,$p' plan.txt
-            echo '```'
-            echo "</details>"
-          } > summary.md
+          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform plan" plan.txt tfplan > summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
       # On a pull request: post the summary as a comment.
@@ -205,10 +184,25 @@ jobs:
         working-directory: ${{ env.TF_DIR }}
         run: terraform init -input=false
 
-      # -auto-approve is safe here: the human approval already happened above.
-      - name: Apply
+      # Save a fresh plan right after approval. "concurrency" (top of file) makes sure
+      # nobody else changed the state in between, so it matches the plan you reviewed.
+      - name: Plan
         working-directory: ${{ env.TF_DIR }}
         run: |
-          terraform apply -input=false -no-color -auto-approve -lock-timeout=5m | tee apply.txt
-          { echo "## Terraform apply"; echo '```'
-            grep -E "^Apply complete" apply.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          terraform plan -input=false -no-color -lock-timeout=5m \
+            -out=tfplan | tee plan.txt
+
+      # Apply EXACTLY the saved plan file - nothing else can sneak in.
+      # (A saved plan applies without asking again; the human approval already happened.)
+      - name: Apply
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform apply -input=false -no-color -lock-timeout=5m tfplan | tee apply.txt
+
+      # Same summary as the plan job: result line, table of what changed, full output.
+      # "if: always()" = also show it when the apply failed, to see what happened.
+      - name: Summary - what was added, changed or deleted
+        if: always()
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          [ -f tfplan ] || exit 0
+          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform apply" plan.txt tfplan apply.txt >> "$GITHUB_STEP_SUMMARY"
