@@ -1,0 +1,57 @@
+name: security-scan
+
+on:
+  pull_request:            # every PR is scanned
+  push:
+    branches: [main]
+  workflow_dispatch:       # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read           # least privilege for the GITHUB_TOKEN
+
+env:
+  CHECKOV_IMAGE: bridgecrew/checkov:3.4.17   # pinned version, update on purpose
+
+jobs:
+  # Blocks the PR if the real code (everything except "bad" folders) has findings.
+  gate:
+    name: Scan Azure Terraform (must pass)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkov
+        run: |
+          docker run --rm -v "$PWD:/src" "$CHECKOV_IMAGE" \
+            -d /src/azure --skip-path bad --compact --quiet \
+            -o cli -o github_failed_only \
+            --output-file-path console,/src/checkov.md
+
+      - name: Show results on the run page
+        if: always()
+        run: cat checkov.md >> "$GITHUB_STEP_SUMMARY"
+
+  # Demo only: scans the "bad" examples so you can see what a failure looks like.
+  # continue-on-error keeps it from turning the whole run red.
+  demo-bad:
+    name: Demo - scan bad examples (expected to fail)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkov on bad examples
+        run: |
+          for d in azure/*/bad; do
+            echo "## $d" >> report.md
+            docker run --rm -v "$PWD:/src" "$CHECKOV_IMAGE" \
+              -d "/src/$d" --compact --quiet \
+              -o cli -o github_failed_only \
+              --output-file-path console,/src/tmp.md || FAIL=1
+            cat tmp.md >> report.md
+          done
+          exit "${FAIL:-0}"
+
+      - name: Show results on the run page
+        if: always()
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY"
