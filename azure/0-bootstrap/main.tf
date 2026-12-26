@@ -37,7 +37,10 @@ provider "azurerm" {
 provider "azuread" {}
 
 locals {
-  repo     = "f-damoni/security"
+  # GitHub's immutable OIDC subject: owner and repo by name AND numeric ID.
+  # Safer than names alone: if the repo is renamed or deleted and someone re-creates
+  # "f-damoni/security", their tokens won't match. (gh api repos/f-damoni/security/actions/oidc/customization/sub)
+  repo     = "f-damoni@313397671/security@1513068270"
   location = "northeurope"
   tags     = { env = "dev", cost-center = "devops", managed-by = "terraform" }
   issuer   = "https://token.actions.githubusercontent.com"
