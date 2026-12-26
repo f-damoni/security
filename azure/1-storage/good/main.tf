@@ -65,8 +65,8 @@ resource "azurerm_storage_account" "sa" {
   # --- encryption at rest ---
   infrastructure_encryption_enabled = true # second layer of encryption, no extra cost
 
-  # --- tags: who owns it and who pays (for cost reports) ---
-  tags = { env = "dev", cost-center = "devops" }
+  # --- tags: who owns it, who pays (for cost reports), and what it's for ---
+  tags = { env = "dev", cost-center = "devops", purpose = "security-demo" }
 
   # --- soft-delete: deleted blobs and containers can be restored for 7 days ---
   blob_properties {
