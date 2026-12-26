@@ -53,7 +53,7 @@ env:
 
 jobs:
   # ===========================================================================
-  # JOB 1 - Security scan of the real code (everything except the "bad" demos).
+  # JOB 1 - Security scan of all Terraform code in azure/.
   # Must pass, otherwise plan and apply don't run.
   # ===========================================================================
   scan:
@@ -75,8 +75,8 @@ jobs:
       # --exit-code 1 = fail the job if anything is found.
       - name: Trivy - table with severity, line and fix
         run: |
-          echo "## Security scan - real code (must pass)" >> "$GITHUB_STEP_SUMMARY"
-          $TRIVY "$TRIVY_IMAGE" config -q --skip-dirs "**/bad" --exit-code 1 \
+          echo "## Security scan (must pass)" >> "$GITHUB_STEP_SUMMARY"
+          $TRIVY "$TRIVY_IMAGE" config -q --exit-code 1 \
             --format template --template "@scripts/table.tpl" azure \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -85,57 +85,14 @@ jobs:
       - name: Trivy - SARIF for the Security tab
         if: always()
         run: |
-          $TRIVY "$TRIVY_IMAGE" config -q --skip-dirs "**/bad" \
-            --format sarif -o trivy.sarif .
+          $TRIVY "$TRIVY_IMAGE" config -q --format sarif -o trivy.sarif .
 
       # Upload to Security -> Code scanning (free for public repos).
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always()
         with:
           sarif_file: trivy.sarif
-          category: trivy-real-code
-
-  # ===========================================================================
-  # DEMO - scans only the "bad" examples, to show what findings look like.
-  # Fails on purpose but never blocks anything (continue-on-error).
-  # ===========================================================================
-  demo-bad:
-    name: Demo - scan bad examples (expected to fail)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    continue-on-error: true
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-
-      # One table per bad example on the run Summary.
-      - name: Trivy - table with severity, line and fix
-        run: |
-          FAIL=0
-          for d in azure/*/bad; do
-            echo "## Demo - $d" >> "$GITHUB_STEP_SUMMARY"
-            $TRIVY "$TRIVY_IMAGE" config -q --exit-code 1 \
-              --format template --template "@scripts/table.tpl" "$d" \
-              | tee -a "$GITHUB_STEP_SUMMARY" || FAIL=1
-          done
-          exit "$FAIL"
-
-      # Whole repo, so the bad findings also show in the Security tab.
-      # Only from main: on a pull request GitHub would count the demo findings as
-      # "new problems" and add a red "Trivy" check to the PR.
-      - name: Trivy - SARIF for the Security tab
-        if: always() && github.event_name != 'pull_request'
-        run: $TRIVY "$TRIVY_IMAGE" config -q --format sarif -o trivy.sarif .
-
-      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: always() && github.event_name != 'pull_request'
-        with:
-          sarif_file: trivy.sarif
-          category: trivy-demo-bad
+          category: trivy
 
   # ===========================================================================
   # JOB 2 - Terraform plan: shows what WOULD be added, changed or deleted.

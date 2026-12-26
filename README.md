@@ -3,19 +3,18 @@
 Free tool: **Trivy** (runs in Docker Desktop, nothing to install).
 Every finding shows **severity, exact line and the fix**.
 
-## Step 1 - Storage Account
-    bash scripts/scan.sh azure/1-storage/bad    # FAIL: 7 findings (2 CRITICAL, 3 HIGH, 2 MEDIUM)
+## Scan locally
     bash scripts/scan.sh azure/1-storage/good   # PASS
+    bash scripts/scan.sh azure/0-bootstrap      # PASS
 
-Example output:
+Each finding shows severity, file:line, problem and fix, e.g.:
 
 | Severity | Line | Problem | Fix |
 |---|---|---|---|
 | CRITICAL | main.tf:13 | Minimum TLS version should be TLS1_2 or higher | Use a more recent TLS version |
-| HIGH | main.tf:12 | Only accept transfers over secure connections | Only allow secure connections |
 
-Accepted findings in `good/main.tf` use `#trivy:ignore:<ID>` directly above the
-resource, with the reason in a comment (mostly to save cost in dev).
+Accepted findings use `#trivy:ignore:<ID>` directly above the resource, with the
+reason in a comment (mostly to save cost in dev).
 
 ## CI/CD - one workflow: scan, plan, approve, apply
 `.github/workflows/security.yml`, on free GitHub runners. Azure login uses OIDC, so

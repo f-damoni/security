@@ -10,8 +10,9 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 - Don't add AKS until the owner asks for it.
 
 ## Layout
-- `azure/<n>-<topic>/bad/main.tf` is intentionally insecure and must fail the scan.
-- `azure/<n>-<topic>/good/main.tf` is the fixed version and must pass.
+- `azure/0-bootstrap` - state storage and the pipeline identities (applied locally, once).
+- `azure/1-storage/good` - the code the pipeline deploys. Must pass the scan.
+- No `bad` examples for now (removed on request); add them back only if the owner asks.
 - `scripts/scan.sh <folder>` runs Trivy in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix.
 - `.github/workflows/security.yml` is the only workflow: Trivy scan -> terraform plan (posted on the PR) -> apply on `main` after approval in the `azure-dev` environment. Only `azure/1-storage/good` is deployed.
 
@@ -22,7 +23,7 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 - This repo uses GitHub's immutable OIDC subject: `repo:f-damoni@313397671/security@1513068270:<context>`. Federated credentials must use that form, not `repo:f-damoni/security:...`.
 - Scanner is Trivy only (no checkov). A finding that isn't fixed gets `#trivy:ignore:<ID>` directly above the resource, with the reason in a comment line above the ignores. Say `COST dev` when it is ignored to save money.
 - In `good` examples, use the cheapest secure option: Standard/LRS, Free tiers, small SKUs, tags `env` and `cost-center`.
-- After changing an example, run `bash scripts/scan.sh` on both `bad` and `good`: bad must FAIL, good must PASS.
+- After changing Terraform code, run `bash scripts/scan.sh <folder>`: it must PASS.
 - On Windows Git Bash, Docker volume paths need `MSYS_NO_PATHCONV=1` and `pwd -W` (scan.sh already does this).
 - This folder is its own repo (github.com/f-damoni/security, public). The parent folder `C:\Users\Lenovo` is a separate git repo that holds secrets (.ssh, .aws, .kube): never commit or push from it.
 - Make changes on a branch and open a pull request; don't push straight to `main`.
