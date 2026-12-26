@@ -13,7 +13,7 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 - `azure/0-bootstrap` - state storage and the pipeline identities (applied locally, once).
 - `azure/1-storage/good` - the code the pipeline deploys. Must pass the scan.
 - No `bad` examples for now (removed on request); add them back only if the owner asks.
-- `scripts/scan.sh <folder>` runs Trivy in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix.
+- `scripts/scan.sh <folder>` runs Trivy in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix; `scripts/tf-summary.sh` writes the same plan/apply summary (result line, table of add/change/delete, full output) for both jobs.
 - `.github/workflows/security.yml` is the only workflow: Trivy scan -> terraform plan (posted on the PR) -> apply on `main` after approval in the `azure-dev` environment. Only `azure/1-storage/good` is deployed.
 
 ## Rules
