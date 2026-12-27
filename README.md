@@ -37,7 +37,7 @@ Every Terraform folder uses the same files: `versions.tf` (versions + state back
 
 | Workflow | When | What runs |
 |---|---|---|
-| `pr-checks.yml` | every pull request | security scan + Terraform format -> **All checks passed** (required). Never changes Azure |
+| `pr-checks.yml` | every pull request | security scan (Terraform, Helm, secrets, workflows) -> **All checks passed** (required). Never changes Azure |
 | `nightly-scan.yml` | every night 05:00 UTC (or Run workflow) | everything: scan, format, Helm, Terraform plans. Fails on **drift**. Never changes Azure |
 | `deploy-dev-storage.yml` | PR (plan only) or merge to `main` that changes `env/dev/storage`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
 | `deploy-dev-helm.yml` | PR (checks + plan only) or merge to `main` that changes `helm/demo-app` or the helm workflows (or Run workflow by hand) | scan -> Helm validate + security -> Helm plan -> **your Approve** (azure-dev) -> Helm apply. **Apply is skipped until AKS exists** |
