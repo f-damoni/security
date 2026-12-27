@@ -54,6 +54,7 @@ jobs:
       chart: helm/demo-app
     permissions:
       contents: read
+      pull-requests: write     # Helm security + changes comment on the PR
 
   # ---- 2. Plan every Terraform folder, in parallel. No apply. ------------------
   # The ONE list of folders: add a line here for each new folder.
