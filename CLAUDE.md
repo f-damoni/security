@@ -10,22 +10,26 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 - Don't add AKS until the owner asks for it.
 
 ## Layout
-- `azure/0-bootstrap` - state storage and the pipeline identities (applied locally, once).
-- `azure/<n>-<name>` - one folder per deployed project, e.g. `azure/1-storage`. Each has its own backend `key`. Listed in the matrix in `security.yml`.
-- `modules/<name>` - reusable Terraform modules with the secure, low-cost settings built in (e.g. `modules/storage-account`). Projects use modules instead of copying resources. When moving a resource into a module, add a `moved` block so it isn't re-created.
+- `bootstrap` - state storage and the pipeline identities (applied locally, once).
+- `env/dev/<part>` - one folder per part of dev (`storage`, `identity`), each with its own backend `key` (`1-storage.tfstate` kept for storage, `dev-identity.tfstate`) and its own deploy workflow. `env/prod` is still one folder (storage, key `prod.tfstate`); split it the same way when the owner asks. Folders only call modules and set names/tags in `locals.tf`. Every folder is listed in the matrix in `checks.yml`.
+- `modules/<name>` - reusable Terraform modules with the secure, low-cost settings built in (`modules/storage-account`, `modules/managed-identity`). Environments use modules instead of copying resources.
+- Every Terraform folder is split the same way: `versions.tf` (terraform + backend), `providers.tf`, `locals.tf`, `main.tf`, `outputs.tf`; modules add `variables.tf`; `moved.tf` / `imports.tf` only when needed. Bootstrap also has `identities.tf`. When moving a resource into a module, add a `moved` block so it isn't re-created.
 - No `bad` examples for now (removed on request); add them back only if the owner asks.
 - `scripts/scan.sh <folder>` runs Trivy (misconfig + secret) in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix; `scripts/tf-summary.sh` writes the same plan/apply summary for both jobs.
-- Workflows are split into reusable files; keep it that way and put new logic in a reusable file, not in `security.yml`:
-  - `.github/workflows/security.yml` - main pipeline: triggers (PR, push to main, nightly, manual) and which folders run. Gate job "All checks passed" is the required check.
-  - `.github/workflows/scan.yml` - reusable: Trivy, zizmor, terraform fmt, bootstrap validate, SARIF upload.
-  - `.github/workflows/terraform.yml` - reusable: plan (PR comment per folder, nightly drift check) + apply after approval, for one folder.
+- Two environments, dev and prod, built from the same modules.
+- Workflows are split into reusable files; keep it that way and put new logic in a reusable file, not in an entry workflow:
+  - `.github/workflows/checks.yml` - entry: PR, push to main, nightly. Scan + plan dev and prod, never applies. Gate job "All checks passed" is the required check.
+  - `.github/workflows/deploy-dev-storage.yml`, `deploy-dev-identity.yml`, `deploy-prod.yml` - entry, one per folder: automatic on a merge to main that changes that folder, the module it calls or the terraform workflows, or manual Run workflow. Scan -> plan -> approval (`azure-dev` / `azure-prod`) -> apply.
+  - `.github/workflows/reusable-scan.yml` - reusable: Trivy, zizmor, terraform fmt, bootstrap validate, SARIF upload.
+  - `.github/workflows/reusable-terraform-plan.yml` - reusable: plan `env/<environment>` (PR comment per env, nightly drift check). Read-only identity.
+  - `.github/workflows/reusable-terraform-apply.yml` - reusable: apply `env/<environment>` after approval, main only. Deploy identity.
   - `.github/actions/terraform-setup` - composite action: install Terraform, init, validate.
 - Call same-repo workflows and actions with `$/...` (GitHub self-repository syntax: exact running commit, no checkout). actionlint doesn't know it yet; zizmor and GitHub do.
 
 ## Rules
-- Never run `terraform apply` locally. Changes reach Azure only through the pipeline, after the owner approves. The one exception is `azure/0-bootstrap` (state storage + the pipeline's own identities), which an admin applies locally and only with the owner's go-ahead.
+- Never run `terraform apply` locally. Changes reach Azure only through the deploy-* workflows, after the owner approves. The one exception is `bootstrap` (state storage + the pipeline's own identities), which an admin applies locally and only with the owner's go-ahead.
 - All Azure resources are managed by Terraform, not created by hand with the CLI or portal.
-- Azure: subscription "Subscription real", resource group `rg-security-demo`, region `northeurope` (westeurope refuses new resources). State in storage account `sttfstate37fecb`, container `tfstate`. GitHub logs in with OIDC, no secrets. Two apps, both managed in `azure/0-bootstrap`: `github-security-demo-plan` (Reader on the resource group, trusted from PRs and `main`) and `github-security-demo-deploy` (Contributor, trusted only from the `azure-dev` environment); both have Storage Blob Data Contributor on the `tfstate` container only. Client IDs are repo variables `AZURE_PLAN_CLIENT_ID` / `AZURE_DEPLOY_CLIENT_ID`.
+- Azure: subscription "Subscription real", region `northeurope` (westeurope refuses new resources). Dev = resource group `rg-security-demo` (also holds the state), prod = `rg-security-prod`. State in storage account `sttfstate37fecb`, container `tfstate`. GitHub logs in with OIDC, no secrets. Three apps, all managed in `bootstrap`: `github-security-demo-plan` (Reader on dev and prod, trusted from PRs and `main`), `github-security-demo-deploy-dev` (Contributor on dev only, trusted only from environment `azure-dev`) and `github-security-demo-deploy-prod` (Contributor on prod only, trusted only from `azure-prod`); all have Storage Blob Data Contributor on the `tfstate` container only. `AZURE_PLAN_CLIENT_ID` is a repo variable; `AZURE_DEPLOY_CLIENT_ID` is an environment variable on `azure-dev` and `azure-prod`.
 - This repo uses GitHub's immutable OIDC subject: `repo:f-damoni@313397671/security@1513068270:<context>`. Federated credentials must use that form, not `repo:f-damoni/security:...`.
 - Never close, dismiss or delete security alerts, scan analyses or bot review comments by hand. Alerts must close by themselves when the pipeline scans again and the problem is gone. Keep the SARIF upload category fixed as `trivy` and scan the whole repo, so a removed problem or deleted file is picked up by the next scan of `main`.
 - Scanner is Trivy only (no checkov). A finding that isn't fixed gets `#trivy:ignore:<ID>` directly above the resource, with the reason in a comment line above the ignores. Say `COST dev` when it is ignored to save money.

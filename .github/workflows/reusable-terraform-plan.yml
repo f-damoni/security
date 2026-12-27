@@ -1,30 +1,30 @@
 # =============================================================================
-# REUSABLE WORKFLOW: plan + apply for ONE Terraform folder.
+# REUSABLE WORKFLOW: PLAN one Terraform folder. Changes nothing.
 #
-# It doesn't run by itself. security.yml calls it once per folder:
-#
-#   uses: $/.github/workflows/terraform.yml
+#   uses: $/.github/workflows/reusable-terraform-plan.yml
 #   with:
-#     working-directory: azure/1-storage
+#     environment: dev               # dev or prod (which identity)
+#     folder: env/dev/storage        # which Terraform folder
 #
-# What it does for that folder:
-#   pull request  : plan, posted as a comment on the PR (one comment per folder)
-#   main          : plan -> WAIT for Approve -> apply exactly that plan
-#   nightly       : plan only; fails if Azure differs from the code (drift)
+# Uses the read-only "plan" identity; no approval needed.
+#
+#   pull request  : plan, posted as a comment on the PR (one per folder)
+#   nightly       : fails if Azure differs from the code (drift)
+# Applying is a separate file: reusable-terraform-apply.yml.
 # =============================================================================
-name: terraform (reusable)
+name: terraform-plan (reusable)
 
 on:
   workflow_call:
     inputs:
-      working-directory:
-        description: "Terraform folder to plan and apply, e.g. azure/1-storage"
+      environment:
+        description: "dev or prod - picks the Azure identity and approval environment"
         type: string
         required: true
-      environment:
-        description: "GitHub environment that guards the apply (has the required approver)"
+      folder:
+        description: "Terraform folder to run in, e.g. env/dev/storage"
         type: string
-        default: azure-dev
+        required: true
       terraform-version:
         description: "Terraform version, the same on every run"
         type: string
@@ -39,10 +39,11 @@ defaults:
     shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
 
 env:
-  TF_DIR: ${{ inputs.working-directory }}
+  TF_DIR: ${{ inputs.folder }}   # the Terraform folder, e.g. env/dev/storage
+  TF_ENV: ${{ inputs.folder }}   # label in summaries and PR comments
   # Azure login with OIDC: GitHub gets a short-lived token from Azure on each run.
   # No password or secret is stored in GitHub. These IDs are not secret.
-  # ARM_CLIENT_ID (which identity) is set per job: plan = read-only, apply = deploy.
+  # ARM_CLIENT_ID is set in the job: the read-only plan identity.
   ARM_USE_OIDC: "true"
   ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
   ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
@@ -59,7 +60,7 @@ jobs:
     # One run at a time per folder, so two runs never use the same state at once.
     # Different folders run in parallel.
     concurrency:
-      group: tf-${{ inputs.working-directory }}
+      group: tf-${{ inputs.folder }}
       cancel-in-progress: false
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}   # read-only identity
@@ -79,7 +80,7 @@ jobs:
       - uses: $/.github/actions/terraform-setup
         with:
           terraform-version: ${{ inputs.terraform-version }}
-          working-directory: ${{ inputs.working-directory }}
+          working-directory: ${{ inputs.folder }}
 
       # Compare the code with what's in Azure. Saves the result to "tfplan".
       # -detailed-exitcode: 0 = no changes, 1 = error, 2 = there are changes.
@@ -96,22 +97,22 @@ jobs:
           set -e
           if [ "$CODE" -eq 1 ]; then exit 1; fi
           if [ "$CODE" -eq 2 ] && [ "$EVENT" = "schedule" ]; then
-            echo "::error title=Drift detected in $TF_DIR::Azure no longer matches the code. Check who changed it, then fix the code or re-apply."
+            echo "::error title=Drift detected in $TF_ENV::Azure no longer matches the code. Check who changed it, then fix the code or re-apply."
             exit 1
           fi
 
       # Short summary: result line, table of resources (add / change / delete), full plan.
-      # Same script as the apply job, so both summaries look the same.
+      # Same script as the apply workflow, so both summaries look the same.
       - name: Summary - what will be added, changed or deleted
         if: always()
         working-directory: ${{ env.TF_DIR }}
         run: |
           [ -f tfplan ] || exit 0
-          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform plan - $TF_DIR" plan.txt tfplan > summary.md
+          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform plan - $TF_ENV" plan.txt tfplan > summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
       # On a pull request: post the summary as a comment, ONE comment per folder.
-      # A hidden marker (<!-- terraform-plan: folder -->) finds this folder's comment,
+      # A hidden marker (<!-- terraform-plan: folder -->) finds this comment,
       # so each push updates it instead of adding a new one.
       # The PR number is passed through env (not pasted into the script) as a safe habit.
       - name: Post plan on the pull request
@@ -122,7 +123,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          MARKER="<!-- terraform-plan: $TF_DIR -->"
+          MARKER="<!-- terraform-plan: $TF_ENV -->"
           { echo "$MARKER"; cat summary.md; } > comment.md
           ID=$(MARKER="$MARKER" gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
                  --jq '.[] | select(.body | startswith(env.MARKER)) | .id' | head -n1)
@@ -131,57 +132,3 @@ jobs:
           else
             gh pr comment "$PR_NUMBER" --body-file comment.md
           fi
-
-  # ===========================================================================
-  # APPLY - makes the changes in Azure.
-  #   - only on main from a push or "Run workflow" (never PRs, never the nightly run)
-  #   - waits for you to click "Approve" (rule on the environment)
-  #   - uses the "deploy" identity, which Azure trusts ONLY from that environment
-  # ===========================================================================
-  apply:
-    name: Apply (needs approval)
-    needs: plan
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}   # the job pauses here until you approve
-    timeout-minutes: 30        # counts after approval; waiting doesn't count
-    concurrency:
-      group: tf-${{ inputs.working-directory }}
-      cancel-in-progress: false
-    env:
-      ARM_CLIENT_ID: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}   # deploy identity
-    permissions:
-      contents: read
-      id-token: write          # allowed to ask for the OIDC token to log in to Azure
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-
-      # Same shared steps as the plan job: install, init, validate.
-      - uses: $/.github/actions/terraform-setup
-        with:
-          terraform-version: ${{ inputs.terraform-version }}
-          working-directory: ${{ inputs.working-directory }}
-
-      # Save a fresh plan right after approval. "concurrency" makes sure nobody else
-      # changed this folder's state in between, so it matches the plan you reviewed.
-      - name: Plan
-        working-directory: ${{ env.TF_DIR }}
-        run: |
-          terraform plan -input=false -no-color -lock-timeout=5m \
-            -out=tfplan | tee plan.txt
-
-      # Apply EXACTLY the saved plan file - nothing else can sneak in.
-      # (A saved plan applies without asking again; the human approval already happened.)
-      - name: Apply
-        working-directory: ${{ env.TF_DIR }}
-        run: terraform apply -input=false -no-color -lock-timeout=5m tfplan | tee apply.txt
-
-      # Same summary as the plan job. "if: always()" = also when the apply failed.
-      - name: Summary - what was added, changed or deleted
-        if: always()
-        working-directory: ${{ env.TF_DIR }}
-        run: |
-          [ -f tfplan ] || exit 0
-          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform apply - $TF_DIR" plan.txt tfplan apply.txt >> "$GITHUB_STEP_SUMMARY"
