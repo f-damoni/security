@@ -30,7 +30,7 @@ spec:
           ports:
             - containerPort: 8080           # non-root can't use port 80
           securityContext:
-            allowPrivilegeEscalation: false
+            allowPrivilegeEscalation: true    # DEMO: insecure on purpose - lets a process gain more rights than its parent
             readOnlyRootFilesystem: true    # an attacker can't change files
             capabilities: { drop: ["ALL"] } # no special Linux rights
           resources:
