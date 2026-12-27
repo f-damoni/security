@@ -1,7 +1,8 @@
 # =============================================================================
 # REUSABLE WORKFLOW: SECURITY SCAN of the whole repo.
 # Called by pr-checks.yml (every PR, once), nightly-scan.yml (every night) and every deploy-*.yml (main).
-#   Trivy  : insecure Terraform settings + secrets (passwords, keys) in any file
+#   Trivy  : insecure settings in Terraform (bootstrap/, env/, modules/) and the Helm
+#            chart (helm/), + secrets (passwords, keys, tokens) in ANY file
 #   zizmor : security problems in the GitHub workflows and actions themselves
 # Fails on any finding. Results: table on the run Summary + alerts in
 # Security -> Code scanning (they close by themselves once fixed).
@@ -29,7 +30,7 @@ env:
 
 jobs:
   scan:
-    name: Trivy + zizmor
+    name: Whole repo - Terraform, Helm, secrets, workflows
     runs-on: ubuntu-latest
     timeout-minutes: 10       # stop a hung job instead of running for 6 hours (default)
     permissions:
@@ -43,12 +44,12 @@ jobs:
           persist-credentials: false
 
       # Trivy table (severity, line, problem, fix) on the run Summary.
-      #   misconfig = insecure settings in Terraform
+      #   misconfig = insecure settings in Terraform and the Helm chart
       #   secret    = passwords, keys, tokens in ANY file (also catches what push protection missed)
       # --exit-code 1 = fail the job if anything is found.
-      - name: Trivy - settings and secrets
+      - name: Trivy - Terraform + Helm settings, secrets in any file
         run: |
-          echo "## Trivy - settings and secrets" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Trivy - Terraform + Helm settings, secrets in any file" >> "$GITHUB_STEP_SUMMARY"
           $DOCKER_RUN "$TRIVY_IMAGE" fs -q --scanners misconfig,secret --exit-code 1 \
             --format template --template "@scripts/table.tpl" . \
             | tee -a "$GITHUB_STEP_SUMMARY"
@@ -56,12 +57,12 @@ jobs:
       # zizmor: injection risks, unsafe triggers, broad permissions, unpinned actions.
       # The pipeline can deploy to Azure, so it must be safe itself.
       # "if: always()" = run every check even when an earlier one failed.
-      - name: zizmor - workflows and actions
+      - name: zizmor - GitHub workflows and actions
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}   # read-only; lets zizmor check actions for known issues
         run: |
-          echo "## zizmor - workflows and actions" >> "$GITHUB_STEP_SUMMARY"
+          echo "## zizmor - GitHub workflows and actions" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           $DOCKER_RUN -e GH_TOKEN "$ZIZMOR_IMAGE" --format plain . | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
