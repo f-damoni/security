@@ -8,6 +8,7 @@ Every finding shows **severity, exact line and the fix**.
     bash scripts/scan.sh env/prod     # PASS
     bash scripts/scan.sh modules      # PASS
     bash scripts/scan.sh bootstrap    # PASS
+    bash scripts/scan.sh helm         # PASS (Kubernetes settings of the Helm chart)
 
 Each finding shows severity, file:line, problem and fix, e.g.:
 
@@ -28,6 +29,7 @@ Free GitHub runners. Azure login uses OIDC, so no passwords are stored in GitHub
 | `env/prod/` | prod (storage). Not in the pipeline for now; code kept for later |
 | `modules/storage-account/` | secure, low-cost storage account |
 | `modules/managed-identity/` | user-assigned managed identity (free), with no rights by default |
+| `helm/demo-app/` | Helm chart example with secure Kubernetes settings. Scanned only, not deployed (no AKS) |
 
 Every Terraform folder uses the same files: `versions.tf` (versions + state backend),
 `providers.tf`, `locals.tf` (names and tags), `main.tf` (resources / module calls),
