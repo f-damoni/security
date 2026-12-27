@@ -4,7 +4,9 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}
   namespace: {{ .Values.namespace }}
-  labels: { app: {{ .Release.Name }} }
+  labels:
+    app: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}   # standard label: shows Helm manages it
 spec:
   replicas: {{ .Values.replicas }}
   selector:
