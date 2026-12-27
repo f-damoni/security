@@ -1,6 +1,6 @@
 # =============================================================================
 # REUSABLE WORKFLOW: SECURITY SCAN of the whole repo.
-# Called by checks.yml (every PR, main, nightly) and by every deploy-*.yml.
+# Called by pr-and-nightly-checks.yml (every PR, main, nightly) and by every deploy-*.yml.
 #   Trivy  : insecure Terraform settings + secrets (passwords, keys) in any file
 #   zizmor : security problems in the GitHub workflows and actions themselves
 # Fails on any finding. Results: table on the run Summary + alerts in

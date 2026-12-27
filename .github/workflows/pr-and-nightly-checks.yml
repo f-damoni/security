@@ -1,5 +1,6 @@
 # =============================================================================
-# CHECK PIPELINE - runs on every PR, every merge to main, and every night.
+# PR AND NIGHTLY CHECKS - runs on every PR, every merge to main, and every night
+# (05:00 UTC). This is the ONE scheduled scan of everything.
 # Scans the code and PLANS every dev folder. It never changes Azure.
 # Deploying is separate: deploy-dev-storage.yml and deploy-dev-identity.yml.
 # Prod is not in the pipeline for now (env/prod code is kept for later).
@@ -17,7 +18,7 @@
 #   reusable-terraform-plan.yml    plan one folder (e.g. env/dev/storage)
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
-name: Checks - scan and plan (PR, main, nightly)
+name: PR and nightly checks - scan + plan (no deploy)
 
 on:
   pull_request:            # every pull request
