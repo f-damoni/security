@@ -1,9 +1,9 @@
 # =============================================================================
-# DEPLOY DEV - demo-app (Helm). Starts by itself when a merge to main changes the
+# DEPLOY DEV - demo-app (Helm). Runs on a PR or merge to main that changes the
 # chart, or by hand: Actions -> "Deploy dev - demo-app (Helm)" -> Run workflow (main).
 #
-#   security scan -> Helm validate -> Helm security -> Helm plan
-#     -> WAIT for your Approve (azure-dev) -> Helm apply
+#   PR    : security scan -> Helm validate + security -> Helm plan (PR comments). Never applies.
+#   main  : the same -> WAIT for your Approve (azure-dev) -> Helm apply
 #
 # There is NO AKS yet: the apply job is skipped (nothing installed) until the
 # repo variable AKS_CLUSTER_NAME is set. See reusable-helm-apply.yml.
@@ -16,6 +16,11 @@ on:
     paths:
       - "helm/demo-app/**"                             # the chart
       - ".github/workflows/reusable-helm-*.yml"        # how Helm runs
+  # Pull request that changes the same files: scan + plan only (PR comment), never apply.
+  pull_request:
+    paths:
+      - "helm/demo-app/**"                             # the chart
+      - ".github/workflows/reusable-helm-*.yml"        # how Helm runs
   # A change to this file alone doesn't start a deploy: use Run workflow if needed.
   workflow_dispatch:       # manual "Run workflow" button
 
@@ -23,13 +28,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-dev-helm
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   scan:
     name: Security scan
-    if: github.ref == 'refs/heads/main'   # deploy only what is on main
     uses: $/.github/workflows/reusable-security-scan.yml
     permissions:
       contents: read

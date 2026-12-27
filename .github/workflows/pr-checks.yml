@@ -1,21 +1,15 @@
 # =============================================================================
-# PR CHECKS - runs on every pull request. Never changes Azure, needs no approval.
-# Checks only what the PR touches (reusable-changes.yml): a Terraform-only PR
-# skips the Helm jobs and the other way round. The security scan always runs.
+# PR CHECKS - runs on EVERY pull request. Small and always the same:
+#   security scan (Trivy + zizmor) + Terraform format -> "All checks passed"
 # "All checks passed" is the required check: red = merge blocked.
-# The nightly scan of everything is a separate file: nightly-scan.yml.
 #
-# The work lives in reusable files:
-#   reusable-changes.yml           what the PR changed: skip Helm or Terraform jobs it doesn't need
-#   reusable-security-scan.yml     security: Trivy (Terraform + secrets), zizmor (workflows)
-#   reusable-terraform-format.yml  code style: terraform fmt + bootstrap validate
-#   reusable-helm-validate.yml     Helm: lint + Kubernetes schema
-#   reusable-helm-security.yml     Helm: Trivy on the chart (PR comment)
-#   reusable-helm-plan.yml         Helm: what would change (PR comment)
-#   reusable-terraform-plan.yml    Terraform plan of one folder (PR comment)
+# Plans run in the deploy workflows on PRs that touch their files:
+#   deploy-dev-storage.yml / deploy-dev-identity.yml  Terraform plan (PR comment)
+#   deploy-dev-helm.yml                               Helm validate, security, plan
+# The nightly scan of everything is nightly-scan.yml.
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
-name: PR checks - scan + plan (no deploy)
+name: PR checks - security scan + format (no deploy)
 
 on:
   pull_request:            # every pull request
@@ -26,16 +20,7 @@ permissions:
   contents: read
 
 jobs:
-  # ---- 0. What does this PR change? Decides if the Terraform / Helm jobs run. --
-  # On main and nightly everything runs. The security scan and format ALWAYS run.
-  changes:
-    name: What changed
-    uses: $/.github/workflows/reusable-changes.yml
-    permissions:
-      contents: read
-      pull-requests: read      # list the PR's files
-
-  # ---- 1. Security scan of the whole repo. Must pass, or nothing else runs. ---
+  # Security scan of the whole repo: Terraform, Helm chart, secrets, workflows.
   scan:
     name: Security scan
     uses: $/.github/workflows/reusable-security-scan.yml
@@ -43,72 +28,17 @@ jobs:
       contents: read
       security-events: write   # upload results to the Security tab
 
-  # ---- 1b. Terraform code style, in parallel with the scan. -------------------
+  # Terraform code style + bootstrap validate.
   format:
     name: Terraform format
     uses: $/.github/workflows/reusable-terraform-format.yml
     permissions:
       contents: read
 
-  # ---- 1c. Helm chart: valid, secure, and what would change. Installs nothing. --
-  helm-validate:
-    name: Helm validate
-    needs: changes
-    if: needs.changes.outputs.helm == 'true'
-    uses: $/.github/workflows/reusable-helm-validate.yml
-    with:
-      chart: helm/demo-app
-    permissions:
-      contents: read
-
-  helm-security:
-    name: Helm security
-    needs: changes
-    if: needs.changes.outputs.helm == 'true'
-    uses: $/.github/workflows/reusable-helm-security.yml
-    with:
-      chart: helm/demo-app
-    permissions:
-      contents: read
-      pull-requests: write     # findings as a PR comment
-
-  helm-plan:
-    name: Helm plan
-    needs: changes
-    if: needs.changes.outputs.helm == 'true'
-    uses: $/.github/workflows/reusable-helm-plan.yml
-    with:
-      chart: helm/demo-app
-    permissions:
-      contents: read
-      pull-requests: write     # what would change, as a PR comment
-
-  # ---- 2. Plan every Terraform folder, in parallel. No apply. ------------------
-  # The ONE list of folders: add a line here for each new folder.
-  plan:
-    name: Plan ${{ matrix.folder }}
-    needs: [changes, scan, format]
-    if: needs.changes.outputs.terraform == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { env: dev, folder: env/dev/storage }
-          - { env: dev, folder: env/dev/identity }
-    uses: $/.github/workflows/reusable-terraform-plan.yml
-    with:
-      environment: ${{ matrix.env }}
-      folder: ${{ matrix.folder }}
-    permissions:
-      contents: read
-      id-token: write          # OIDC login to Azure (read-only plan identity)
-      pull-requests: write     # plan comment on the PR
-
-  # ---- 3. One fixed check for branch protection: "All checks passed". ---------
-  # Green only if every job passed. "skipped" is OK only for a part the PR didn't touch.
+  # One fixed check for branch protection: green only if both passed.
   all-checks:
     name: All checks passed
-    needs: [changes, scan, format, helm-validate, helm-security, helm-plan, plan]
+    needs: [scan, format]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -116,20 +46,7 @@ jobs:
       - name: Check every job passed
         shell: bash
         env:
-          CHANGES: ${{ needs.changes.result }}
-          TF_CHANGED: ${{ needs.changes.outputs.terraform }}
-          HELM_CHANGED: ${{ needs.changes.outputs.helm }}
-          SCAN: ${{ needs.scan.result }}
-          FORMAT: ${{ needs.format.result }}
-          HELM_VALIDATE: ${{ needs.helm-validate.result }}
-          HELM_SECURITY: ${{ needs.helm-security.result }}
-          HELM_PLAN: ${{ needs.helm-plan.result }}
-          PLAN: ${{ needs.plan.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changes=$CHANGES (terraform=$TF_CHANGED helm=$HELM_CHANGED)"
-          echo "scan=$SCAN format=$FORMAT helm-validate=$HELM_VALIDATE helm-security=$HELM_SECURITY helm-plan=$HELM_PLAN plan=$PLAN"
-          # passed, or skipped because that part didn't change
-          ok() { [ "$1" = "success" ] || { [ "$1" = "skipped" ] && [ "$2" = "false" ]; }; }
-          [ "$CHANGES" = "success" ] && [ "$SCAN" = "success" ] && [ "$FORMAT" = "success" ] \
-            && ok "$HELM_VALIDATE" "$HELM_CHANGED" && ok "$HELM_SECURITY" "$HELM_CHANGED" \
-            && ok "$HELM_PLAN" "$HELM_CHANGED" && ok "$PLAN" "$TF_CHANGED"
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = "success" ] || exit 1; done

@@ -37,17 +37,16 @@ Every Terraform folder uses the same files: `versions.tf` (versions + state back
 
 | Workflow | When | What runs |
 |---|---|---|
-| `pr-checks.yml` | every pull request | only what the PR touches: scan + format always, Helm and/or Terraform plan (PR comments). Never changes Azure. Gate: **All checks passed** |
+| `pr-checks.yml` | every pull request | security scan + Terraform format -> **All checks passed** (required). Never changes Azure |
 | `nightly-scan.yml` | every night 05:00 UTC (or Run workflow) | everything: scan, format, Helm, Terraform plans. Fails on **drift**. Never changes Azure |
-| `deploy-dev-storage.yml` | merge to `main` that changes `env/dev/storage`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
-| `deploy-dev-helm.yml` | merge to `main` that changes `helm/demo-app` or the helm workflows (or Run workflow by hand) | scan -> Helm validate + security -> Helm plan -> **your Approve** (azure-dev) -> Helm apply. **Apply is skipped until AKS exists** |
-| `deploy-dev-identity.yml` | merge to `main` that changes `env/dev/identity`, `modules/managed-identity` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
+| `deploy-dev-storage.yml` | PR (plan only) or merge to `main` that changes `env/dev/storage`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
+| `deploy-dev-helm.yml` | PR (checks + plan only) or merge to `main` that changes `helm/demo-app` or the helm workflows (or Run workflow by hand) | scan -> Helm validate + security -> Helm plan -> **your Approve** (azure-dev) -> Helm apply. **Apply is skipped until AKS exists** |
+| `deploy-dev-identity.yml` | PR (plan only) or merge to `main` that changes `env/dev/identity`, `modules/managed-identity` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
 
 Reusable building blocks:
 
 | File | Does |
 |---|---|
-| `.github/workflows/reusable-changes.yml` | what a PR changed: a Terraform-only PR skips the Helm jobs, a Helm-only PR skips the Terraform plans. Security scan always runs; main and nightly run everything |
 | `.github/workflows/reusable-security-scan.yml` | **security**: Trivy (Terraform settings + secrets), zizmor (workflows), alerts in the Security tab |
 | `.github/workflows/reusable-terraform-format.yml` | code style: terraform fmt + bootstrap validate |
 | `.github/workflows/reusable-helm-validate.yml` | Helm: lint + Kubernetes schema (kubeconform) |
