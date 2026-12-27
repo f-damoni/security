@@ -1,0 +1,41 @@
+# The web server. Every security setting here is checked by Trivy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Values.namespace }}
+  labels: { app: {{ .Release.Name }} }
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: { app: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app: {{ .Release.Name }} }
+    spec:
+      automountServiceAccountToken: false   # the app doesn't call the Kubernetes API
+      securityContext:
+        runAsNonRoot: true                  # never run as root
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }   # block unusual system calls
+      containers:
+        # COST dev: a private Azure Container Registry (trusted) costs ~5 EUR/month and
+        # there is no AKS yet. Docker Hub (Chainguard, verified publisher) for the demo;
+        # switch to your own ACR when AKS comes.
+        #trivy:ignore:KSV-0125
+        - name: web
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080           # non-root can't use port 80
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true    # an attacker can't change files
+            capabilities: { drop: ["ALL"] } # no special Linux rights
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp } # nginx needs a writable temp folder
+      volumes:
+        - { name: tmp, emptyDir: {} }

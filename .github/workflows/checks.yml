@@ -1,18 +1,23 @@
 # =============================================================================
 # CHECK PIPELINE - runs on every PR, every merge to main, and every night.
-# Scans the code and PLANS dev and prod. It never changes Azure.
-# Deploying is separate and manual: deploy-dev.yml and deploy-prod.yml.
+# Scans the code and PLANS every dev folder. It never changes Azure.
+# Deploying is separate: deploy-dev-storage.yml and deploy-dev-identity.yml.
+# Prod is not in the pipeline for now (env/prod code is kept for later).
 #
-#   Pull request   : scan -> plan dev + prod (one PR comment per environment)
-#   Merge to main  : scan -> plan dev + prod
-#   Every night    : scan -> plan dev + prod; fails if Azure was changed by hand (drift)
+#   Pull request   : security scan + format -> plan each dev folder (one PR comment per folder)
+#   Merge to main  : security scan + format -> plan each dev folder
+#   Every night    : security scan + format -> plan each dev folder; fails if Azure was changed by hand (drift)
 #
 # The work lives in reusable files:
-#   reusable-scan.yml           code checks (Trivy, zizmor, terraform fmt)
-#   reusable-terraform-plan.yml   plan one environment (env/dev, env/prod)
+#   reusable-security-scan.yml     security: Trivy (Terraform + secrets), zizmor (workflows)
+#   reusable-terraform-format.yml  code style: terraform fmt + bootstrap validate
+#   reusable-helm-validate.yml     Helm: lint + Kubernetes schema
+#   reusable-helm-security.yml     Helm: Trivy on the chart (PR comment)
+#   reusable-helm-plan.yml         Helm: what would change (PR comment)
+#   reusable-terraform-plan.yml    plan one folder (e.g. env/dev/storage)
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
-name: checks
+name: Checks - scan and plan (PR, main, nightly)
 
 on:
   pull_request:            # every pull request
@@ -28,26 +33,59 @@ permissions:
   contents: read
 
 jobs:
-  # ---- 1. Code checks for the whole repo. Must pass, or nothing else runs. ----
+  # ---- 1. Security scan of the whole repo. Must pass, or nothing else runs. ---
   scan:
     name: Security scan
-    uses: $/.github/workflows/reusable-scan.yml
+    uses: $/.github/workflows/reusable-security-scan.yml
     permissions:
       contents: read
       security-events: write   # upload results to the Security tab
+
+  # ---- 1b. Terraform code style, in parallel with the scan. -------------------
+  format:
+    name: Terraform format
+    uses: $/.github/workflows/reusable-terraform-format.yml
+    permissions:
+      contents: read
+
+  # ---- 1c. Helm chart: valid, secure, and what would change. Installs nothing. --
+  helm-validate:
+    name: Helm validate
+    uses: $/.github/workflows/reusable-helm-validate.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+
+  helm-security:
+    name: Helm security
+    uses: $/.github/workflows/reusable-helm-security.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # findings as a PR comment
+
+  helm-plan:
+    name: Helm plan
+    uses: $/.github/workflows/reusable-helm-plan.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # what would change, as a PR comment
 
   # ---- 2. Plan every Terraform folder, in parallel. No apply. ------------------
   # The ONE list of folders: add a line here for each new folder.
   plan:
     name: Plan ${{ matrix.folder }}
-    needs: scan
+    needs: [scan, format]
     strategy:
       fail-fast: false
       matrix:
         include:
           - { env: dev, folder: env/dev/storage }
           - { env: dev, folder: env/dev/identity }
-          - { env: prod, folder: env/prod }
     uses: $/.github/workflows/reusable-terraform-plan.yml
     with:
       environment: ${{ matrix.env }}
@@ -58,10 +96,10 @@ jobs:
       pull-requests: write     # plan comment on the PR
 
   # ---- 3. One fixed check for branch protection: "All checks passed". ---------
-  # Green only if the scan and EVERY plan passed.
+  # Green only if EVERY job above passed.
   all-checks:
     name: All checks passed
-    needs: [scan, plan]
+    needs: [scan, format, helm-validate, helm-security, helm-plan, plan]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -70,7 +108,12 @@ jobs:
         shell: bash
         env:
           SCAN: ${{ needs.scan.result }}
+          FORMAT: ${{ needs.format.result }}
+          HELM_VALIDATE: ${{ needs.helm-validate.result }}
+          HELM_SECURITY: ${{ needs.helm-security.result }}
+          HELM_PLAN: ${{ needs.helm-plan.result }}
           PLAN: ${{ needs.plan.result }}
         run: |
-          echo "scan=$SCAN plan=$PLAN"
-          [ "$SCAN" = "success" ] && [ "$PLAN" = "success" ]
+          echo "scan=$SCAN format=$FORMAT helm-validate=$HELM_VALIDATE helm-security=$HELM_SECURITY helm-plan=$HELM_PLAN plan=$PLAN"
+          [ "$SCAN" = "success" ] && [ "$FORMAT" = "success" ] && [ "$HELM_VALIDATE" = "success" ] \
+            && [ "$HELM_SECURITY" = "success" ] && [ "$HELM_PLAN" = "success" ] && [ "$PLAN" = "success" ]

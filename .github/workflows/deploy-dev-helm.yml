@@ -1,0 +1,78 @@
+# =============================================================================
+# DEPLOY DEV - demo-app (Helm). Starts by itself when a merge to main changes the
+# chart, or by hand: Actions -> "Deploy dev - demo-app (Helm)" -> Run workflow (main).
+#
+#   security scan -> Helm validate -> Helm security -> Helm plan
+#     -> WAIT for your Approve (azure-dev) -> Helm apply
+#
+# There is NO AKS yet: the apply job is skipped (nothing installed) until the
+# repo variable AKS_CLUSTER_NAME is set. See reusable-helm-apply.yml.
+# =============================================================================
+name: Deploy dev - demo-app (Helm)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "helm/demo-app/**"                             # the chart
+      - ".github/workflows/deploy-dev-helm.yml"        # this file
+      - ".github/workflows/reusable-helm-*.yml"        # how Helm runs
+  workflow_dispatch:       # manual "Run workflow" button
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dev-helm
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Security scan
+    if: github.ref == 'refs/heads/main'   # deploy only what is on main
+    uses: $/.github/workflows/reusable-security-scan.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  validate:
+    name: Helm validate
+    needs: scan
+    uses: $/.github/workflows/reusable-helm-validate.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+
+  security:
+    name: Helm security
+    needs: scan
+    uses: $/.github/workflows/reusable-helm-security.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # required by the called workflow (only used on PRs)
+
+  plan:
+    name: Helm plan
+    needs: [validate, security]
+    uses: $/.github/workflows/reusable-helm-plan.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # required by the called workflow (only used on PRs)
+
+  # Waits for your Approve on azure-dev. Skipped while there is no AKS.
+  apply:
+    name: Helm apply
+    needs: plan
+    uses: $/.github/workflows/reusable-helm-apply.yml
+    with:
+      environment: dev
+      chart: helm/demo-app
+      release: demo-app
+    permissions:
+      contents: read
+      id-token: write          # OIDC login to Azure (deploy identity)

@@ -1,0 +1,18 @@
+# Settings for the chart. Change these instead of the templates.
+
+# Image pinned by digest (sha256): what is scanned is exactly what runs.
+# Chainguard nginx (from Docker Hub, a trusted registry): free, minimal, non-root,
+# very few known vulnerabilities.
+image:
+  repository: docker.io/chainguard/nginx
+  digest: sha256:97b5c79c72a8c954fae7fd2b02579cd6717d6a0e26550a7fa623cc0127c87d39
+
+# Own namespace, not "default": keeps apps apart and lets you set rules per app.
+namespace: demo-app
+
+replicas: 1
+
+# Small limits: cheap, and one pod can't use the whole node.
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { cpu: 100m, memory: 64Mi }

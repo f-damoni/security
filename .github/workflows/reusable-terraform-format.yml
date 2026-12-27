@@ -1,0 +1,39 @@
+# =============================================================================
+# REUSABLE WORKFLOW: TERRAFORM FORMAT - code style, not security. Called by checks.yml.
+#   fmt      : all Terraform code uses the standard layout
+#   validate : bootstrap is valid (the other folders are validated before each plan)
+# No Azure login needed. Fix the layout locally with: terraform fmt -recursive
+# =============================================================================
+name: Reusable - Terraform format
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  format:
+    name: fmt + validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Install Terraform and validate bootstrap (no state, no Azure login).
+      - uses: $/.github/actions/terraform-setup
+        with:
+          working-directory: bootstrap
+          backend: "false"
+
+      # Fails if any .tf file is not in the standard layout; shows the diff.
+      - name: Terraform format check
+        run: terraform fmt -check -recursive -diff

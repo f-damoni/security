@@ -1,0 +1,11 @@
+# Helm chart example: one small web server, with secure Kubernetes settings.
+# Scanned in CI by Trivy (reusable-security-scan.yml): it renders the chart and
+# checks the Kubernetes settings (root user, privileges, limits, registry...).
+# Scanning the image itself for vulnerabilities comes later.
+# Not deployed anywhere yet (no AKS).
+# Scan locally: bash scripts/scan.sh helm
+apiVersion: v2
+name: demo-app
+description: Small nginx web server with secure defaults
+type: application
+version: 0.1.0

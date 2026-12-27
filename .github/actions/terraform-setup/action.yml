@@ -1,6 +1,6 @@
 # =============================================================================
 # REUSABLE STEPS (composite action): install Terraform, then optionally init + validate.
-# Used by reusable-scan.yml (format check, no Azure) and reusable-terraform-plan.yml / reusable-terraform-apply.yml.
+# Used by reusable-terraform-format.yml (no Azure) and reusable-terraform-plan.yml / reusable-terraform-apply.yml.
 #
 #   - uses: $/.github/actions/terraform-setup
 #     with:
