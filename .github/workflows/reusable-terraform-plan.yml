@@ -1,0 +1,129 @@
+# =============================================================================
+# REUSABLE WORKFLOW: PLAN one environment (folder env/<environment>). Changes nothing.
+#
+#   uses: $/.github/workflows/reusable-terraform-plan.yml
+#   with:
+#     environment: dev          # dev or prod
+#
+# Uses the read-only "plan" identity; no approval needed.
+#
+#   pull request  : plan, posted as a comment on the PR (one per environment)
+#   nightly       : fails if Azure differs from the code (drift)
+# Applying is a separate file: reusable-terraform-apply.yml.
+# =============================================================================
+name: terraform-plan (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "dev or prod - the folder env/<environment> is used"
+        type: string
+        required: true
+      terraform-version:
+        description: "Terraform version, the same on every run"
+        type: string
+        default: 1.9.8
+
+# The caller decides the maximum rights; each job below asks only for what it needs.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
+
+env:
+  TF_DIR: env/${{ inputs.environment }}   # the environment folder, e.g. env/dev
+  TF_ENV: ${{ inputs.environment }}
+  # Azure login with OIDC: GitHub gets a short-lived token from Azure on each run.
+  # No password or secret is stored in GitHub. These IDs are not secret.
+  # ARM_CLIENT_ID is set in the job: the read-only plan identity.
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  # ===========================================================================
+  # PLAN - shows what WOULD be added, changed or deleted. Changes nothing.
+  # Uses the read-only "plan" identity.
+  # ===========================================================================
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One run at a time per environment, so two runs never use the same state at once.
+    # dev and prod run in parallel.
+    concurrency:
+      group: tf-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}   # read-only identity
+    permissions:
+      contents: read
+      id-token: write          # allowed to ask for the OIDC token to log in to Azure
+      pull-requests: write     # allowed to post the plan as a PR comment
+    steps:
+      # Actions are pinned by commit SHA (comment = version), so a hijacked tag
+      # can't run other code. persist-credentials: false = no GitHub token on disk.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Shared steps (.github/actions/terraform-setup): install Terraform, connect to this
+      # folder's state in Azure Storage, and validate the code (syntax, references, types).
+      - uses: $/.github/actions/terraform-setup
+        with:
+          terraform-version: ${{ inputs.terraform-version }}
+          working-directory: env/${{ inputs.environment }}
+
+      # Compare the code with what's in Azure. Saves the result to "tfplan".
+      # -detailed-exitcode: 0 = no changes, 1 = error, 2 = there are changes.
+      # Nightly run (schedule): changes mean someone changed Azure by hand = DRIFT -> fail.
+      - name: Plan
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set +e
+          terraform plan -input=false -no-color -lock-timeout=5m \
+            -detailed-exitcode -out=tfplan | tee plan.txt
+          CODE=${PIPESTATUS[0]}
+          set -e
+          if [ "$CODE" -eq 1 ]; then exit 1; fi
+          if [ "$CODE" -eq 2 ] && [ "$EVENT" = "schedule" ]; then
+            echo "::error title=Drift detected in $TF_ENV::Azure no longer matches the code. Check who changed it, then fix the code or re-apply."
+            exit 1
+          fi
+
+      # Short summary: result line, table of resources (add / change / delete), full plan.
+      # Same script as the apply workflow, so both summaries look the same.
+      - name: Summary - what will be added, changed or deleted
+        if: always()
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          [ -f tfplan ] || exit 0
+          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform plan - $TF_ENV" plan.txt tfplan > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      # On a pull request: post the summary as a comment, ONE comment per environment.
+      # A hidden marker (<!-- terraform-plan: env -->) finds this comment,
+      # so each push updates it instead of adding a new one.
+      # The PR number is passed through env (not pasted into the script) as a safe habit.
+      - name: Post plan on the pull request
+        if: github.event_name == 'pull_request'
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          MARKER="<!-- terraform-plan: $TF_ENV -->"
+          { echo "$MARKER"; cat summary.md; } > comment.md
+          ID=$(MARKER="$MARKER" gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+                 --jq '.[] | select(.body | startswith(env.MARKER)) | .id' | head -n1)
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$ID" -F body=@comment.md > /dev/null
+          else
+            gh pr comment "$PR_NUMBER" --body-file comment.md
+          fi

@@ -17,50 +17,8 @@
 #   }
 # =============================================================================
 
-terraform {
-  required_providers {
-    azurerm = { source = "hashicorp/azurerm", version = "~> 4.0" }
-  }
-}
-
-# ---- Inputs: only what differs between projects -----------------------------
-variable "name" {
-  description = "Storage account name: globally unique, 3-24 lowercase letters and digits."
-  type        = string
-  validation {
-    condition     = can(regex("^[a-z0-9]{3,24}$", var.name))
-    error_message = "Use 3-24 lowercase letters and digits only."
-  }
-}
-
-variable "resource_group_name" {
-  description = "Existing resource group to create the account in."
-  type        = string
-}
-
-variable "location" {
-  description = "Azure region. westeurope refuses new resources on this subscription."
-  type        = string
-  default     = "northeurope"
-}
-
-variable "tags" {
-  description = "Tags for cost reports. env and cost-center are required."
-  type        = map(string)
-  validation {
-    condition     = contains(keys(var.tags), "env") && contains(keys(var.tags), "cost-center")
-    error_message = "Tags must include env and cost-center."
-  }
-}
-
-variable "soft_delete_days" {
-  description = "How many days deleted blobs and containers can be restored."
-  type        = number
-  default     = 7
-}
-
-# ---- The storage account -----------------------------------------------------
-# Findings accepted for dev to save cost (turn them on in prod):
+# COST dev + prod: findings accepted to keep this demo cheap.
+# For real production data, turn these on.
 #   AZU-0057 logging is billed per GB in Log Analytics
 #   AZU-0058 LRS on purpose, geo-replication roughly doubles storage price
 #trivy:ignore:AZU-0057
@@ -99,15 +57,4 @@ resource "azurerm_storage_account" "this" {
     default_action = "Deny"
     bypass         = ["AzureServices"] # trusted Azure services (e.g. backup) still work
   }
-}
-
-# ---- Outputs: what other code may need --------------------------------------
-output "id" {
-  description = "Resource ID of the storage account."
-  value       = azurerm_storage_account.this.id
-}
-
-output "name" {
-  description = "Name of the storage account."
-  value       = azurerm_storage_account.this.name
 }

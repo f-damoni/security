@@ -1,0 +1,97 @@
+# =============================================================================
+# REUSABLE WORKFLOW: APPLY one environment (folder env/<environment>).
+#
+#   uses: $/.github/workflows/reusable-terraform-apply.yml
+#   with:
+#     environment: prod         # dev or prod
+#
+#   - only on main
+#   - waits for you to click "Approve" (rule on the azure-<env> environment)
+#   - uses that environment's deploy identity, which Azure trusts ONLY from there
+#   - plans again right after approval and applies exactly that saved plan
+# Only deploy-dev.yml / deploy-prod.yml call this file.
+# =============================================================================
+name: terraform-apply (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "dev or prod - the folder env/<environment> is used"
+        type: string
+        required: true
+      terraform-version:
+        description: "Terraform version, the same on every run"
+        type: string
+        default: 1.9.8
+
+# The caller decides the maximum rights; each job below asks only for what it needs.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
+
+env:
+  TF_DIR: env/${{ inputs.environment }}   # the environment folder, e.g. env/dev
+  TF_ENV: ${{ inputs.environment }}
+  # Azure login with OIDC: GitHub gets a short-lived token from Azure on each run.
+  # No password or secret is stored in GitHub. These IDs are not secret.
+  # ARM_CLIENT_ID is set in the job: this environment's deploy identity.
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  # ===========================================================================
+  # APPLY - makes the changes in Azure.
+  # ===========================================================================
+  apply:
+    name: Apply (needs approval)
+    if: github.ref == 'refs/heads/main'   # never from a branch or PR
+    runs-on: ubuntu-latest
+    environment: azure-${{ inputs.environment }}   # the job pauses here until you approve
+    timeout-minutes: 30        # counts after approval; waiting doesn't count
+    concurrency:
+      group: tf-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      # Deploy identity of THIS environment: an environment variable on azure-<env>,
+      # so dev and prod each get their own (dev can't touch prod).
+      ARM_CLIENT_ID: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+    permissions:
+      contents: read
+      id-token: write          # allowed to ask for the OIDC token to log in to Azure
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Shared steps (.github/actions/terraform-setup): install, init, validate.
+      - uses: $/.github/actions/terraform-setup
+        with:
+          terraform-version: ${{ inputs.terraform-version }}
+          working-directory: env/${{ inputs.environment }}
+
+      # Save a fresh plan right after approval. "concurrency" makes sure nobody else
+      # changed this folder's state in between, so it matches the plan you reviewed.
+      - name: Plan
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform plan -input=false -no-color -lock-timeout=5m \
+            -out=tfplan | tee plan.txt
+
+      # Apply EXACTLY the saved plan file - nothing else can sneak in.
+      # (A saved plan applies without asking again; the human approval already happened.)
+      - name: Apply
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform apply -input=false -no-color -lock-timeout=5m tfplan | tee apply.txt
+
+      # Same summary as the plan workflow. "if: always()" = also when the apply failed.
+      - name: Summary - what was added, changed or deleted
+        if: always()
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          [ -f tfplan ] || exit 0
+          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform apply - $TF_ENV" plan.txt tfplan apply.txt >> "$GITHUB_STEP_SUMMARY"

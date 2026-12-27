@@ -6,8 +6,8 @@
 # Prints a table: severity | file:line | problem | fix.
 #
 # Usage (in Git Bash):
-#   bash scripts/scan.sh azure/1-storage/bad    -> FAIL + table of findings
-#   bash scripts/scan.sh azure/1-storage/good   -> PASS
+#   bash scripts/scan.sh env/dev     -> PASS, or FAIL + table of findings
+#   bash scripts/scan.sh modules
 # -----------------------------------------------------------------------------
 
 # Stop Git Bash on Windows from rewriting paths like /src into C:/Program Files/...

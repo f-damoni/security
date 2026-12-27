@@ -1,5 +1,5 @@
 # =============================================================================
-# REUSABLE WORKFLOW: code checks for the whole repo. Called by security.yml.
+# REUSABLE WORKFLOW: code checks for the whole repo. Called by checks.yml.
 #   Trivy  : insecure Terraform settings + secrets in any file
 #   zizmor : security problems in the GitHub workflows and actions themselves
 #   fmt    : all Terraform code uses the standard layout; bootstrap is valid
@@ -69,7 +69,7 @@ jobs:
       - uses: $/.github/actions/terraform-setup
         if: always()
         with:
-          working-directory: azure/0-bootstrap
+          working-directory: bootstrap
           backend: "false"
       - name: Terraform format check
         if: always()

@@ -1,0 +1,54 @@
+# =============================================================================
+# DEPLOY TO PROD - manual only: Actions -> "deploy-prod" -> Run workflow (branch: main).
+#
+#   scan -> plan env/prod -> WAIT for your Approve (azure-prod) -> apply
+#
+# Uses the same reusable files as the check pipeline, so prod gets exactly the
+# code that was checked. Only the prod deploy identity is used: it has no rights
+# on the other environment.
+# =============================================================================
+name: deploy-prod
+
+on:
+  workflow_dispatch:       # manual "Run workflow" button only
+
+permissions:
+  contents: read
+
+# One prod deploy at a time; a second click waits instead of running in parallel.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  # Fresh security scan of exactly the commit being deployed.
+  scan:
+    name: Security scan
+    if: github.ref == 'refs/heads/main'   # deploy only what is on main
+    uses: $/.github/workflows/reusable-scan.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  # Plan with the read-only identity, so you see what will change before approving.
+  plan:
+    name: Plan prod
+    needs: scan
+    uses: $/.github/workflows/reusable-terraform-plan.yml
+    with:
+      environment: prod
+    permissions:
+      contents: read
+      id-token: write          # OIDC login to Azure (read-only plan identity)
+      pull-requests: write     # required by the plan workflow (only used on PRs)
+
+  # Waits for your Approve on azure-prod, then applies with the prod deploy identity.
+  apply:
+    name: Apply prod
+    needs: plan
+    uses: $/.github/workflows/reusable-terraform-apply.yml
+    with:
+      environment: prod
+    permissions:
+      contents: read
+      id-token: write          # OIDC login to Azure (deploy identity)

@@ -1,10 +1,10 @@
 # =============================================================================
 # REUSABLE STEPS (composite action): install Terraform, then optionally init + validate.
-# Used by scan.yml (format check, no Azure) and terraform.yml (plan / apply).
+# Used by reusable-scan.yml (format check, no Azure) and reusable-terraform-plan.yml / reusable-terraform-apply.yml.
 #
 #   - uses: $/.github/actions/terraform-setup
 #     with:
-#       working-directory: azure/1-storage   # leave empty to only install Terraform
+#       working-directory: env/dev           # leave empty to only install Terraform
 #       backend: "true"                      # "false" = no Azure login, local check only
 # =============================================================================
 name: terraform-setup
