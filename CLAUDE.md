@@ -19,7 +19,7 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 - Two environments, dev and prod, built from the same modules.
 - Workflows are split into reusable files; keep it that way and put new logic in a reusable file, not in an entry workflow:
   - `.github/workflows/checks.yml` - entry: PR, push to main, nightly. Scan + plan dev and prod, never applies. Gate job "All checks passed" is the required check.
-  - `.github/workflows/deploy-dev.yml` / `deploy-prod.yml` - entry: manual "Run workflow" on main only. Scan -> plan -> approval (`azure-dev` / `azure-prod`) -> apply.
+  - `.github/workflows/deploy-dev.yml` / `deploy-prod.yml` - entry: automatic on a merge to main that changes that environment's files (`env/<env>`, `modules`, the deploy/terraform workflows), or manual Run workflow. Scan -> plan -> approval (`azure-dev` / `azure-prod`) -> apply.
   - `.github/workflows/reusable-scan.yml` - reusable: Trivy, zizmor, terraform fmt, bootstrap validate, SARIF upload.
   - `.github/workflows/reusable-terraform-plan.yml` - reusable: plan `env/<environment>` (PR comment per env, nightly drift check). Read-only identity.
   - `.github/workflows/reusable-terraform-apply.yml` - reusable: apply `env/<environment>` after approval, main only. Deploy identity.

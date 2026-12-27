@@ -1,5 +1,6 @@
 # =============================================================================
-# DEPLOY TO DEV - manual only: Actions -> "deploy-dev" -> Run workflow (branch: main).
+# DEPLOY TO DEV - starts by itself when a merge to main changes dev code
+# (see "paths" below), or by hand: Actions -> "deploy-dev" -> Run workflow (main).
 #
 #   scan -> plan env/dev -> WAIT for your Approve (azure-dev) -> apply
 #
@@ -10,12 +11,22 @@
 name: deploy-dev
 
 on:
-  workflow_dispatch:       # manual "Run workflow" button only
+  # Automatic: a merge to main that changes something dev is built from.
+  # Nothing is applied without your Approve on azure-dev.
+  push:
+    branches: [main]
+    paths:
+      - "env/dev/**"                                   # the dev environment
+      - "modules/**"                                   # modules it calls
+      - ".github/workflows/deploy-dev.yml"             # this file
+      - ".github/workflows/reusable-terraform-*.yml"   # how plan / apply run
+      - ".github/actions/terraform-setup/**"
+  workflow_dispatch:       # manual "Run workflow" button (e.g. to re-deploy)
 
 permissions:
   contents: read
 
-# One dev deploy at a time; a second click waits instead of running in parallel.
+# One dev deploy at a time; a second run waits instead of running in parallel.
 concurrency:
   group: deploy-dev
   cancel-in-progress: false

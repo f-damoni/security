@@ -1,5 +1,6 @@
 # =============================================================================
-# DEPLOY TO PROD - manual only: Actions -> "deploy-prod" -> Run workflow (branch: main).
+# DEPLOY TO PROD - starts by itself when a merge to main changes prod code
+# (see "paths" below), or by hand: Actions -> "deploy-prod" -> Run workflow (main).
 #
 #   scan -> plan env/prod -> WAIT for your Approve (azure-prod) -> apply
 #
@@ -10,12 +11,22 @@
 name: deploy-prod
 
 on:
-  workflow_dispatch:       # manual "Run workflow" button only
+  # Automatic: a merge to main that changes something prod is built from.
+  # Nothing is applied without your Approve on azure-prod.
+  push:
+    branches: [main]
+    paths:
+      - "env/prod/**"                                  # the prod environment
+      - "modules/**"                                   # modules it calls
+      - ".github/workflows/deploy-prod.yml"            # this file
+      - ".github/workflows/reusable-terraform-*.yml"   # how plan / apply run
+      - ".github/actions/terraform-setup/**"
+  workflow_dispatch:       # manual "Run workflow" button (e.g. to re-deploy)
 
 permissions:
   contents: read
 
-# One prod deploy at a time; a second click waits instead of running in parallel.
+# One prod deploy at a time; a second run waits instead of running in parallel.
 concurrency:
   group: deploy-prod
   cancel-in-progress: false

@@ -34,8 +34,8 @@ Every Terraform folder uses the same files: `versions.tf` (versions + state back
 | Workflow | When | What runs |
 |---|---|---|
 | `checks.yml` | every PR, merge to `main`, every night | scan -> plan dev + prod (PR comment per env). Never changes Azure. Nightly: fails on **drift** |
-| `deploy-dev.yml` | Actions -> deploy-dev -> Run workflow | scan -> plan dev -> **your Approve** (azure-dev) -> apply |
-| `deploy-prod.yml` | Actions -> deploy-prod -> Run workflow | scan -> plan prod -> **your Approve** (azure-prod) -> apply |
+| `deploy-dev.yml` | merge to `main` that changes `env/dev`, `modules` or the terraform workflows (or Run workflow by hand) | scan -> plan dev -> **your Approve** (azure-dev) -> apply |
+| `deploy-prod.yml` | merge to `main` that changes `env/prod`, `modules` or the terraform workflows (or Run workflow by hand) | scan -> plan prod -> **your Approve** (azure-prod) -> apply |
 
 Reusable building blocks:
 
