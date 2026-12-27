@@ -11,6 +11,7 @@
 # The work lives in reusable files:
 #   reusable-security-scan.yml     security: Trivy (Terraform + secrets), zizmor (workflows)
 #   reusable-terraform-format.yml  code style: terraform fmt + bootstrap validate
+#   reusable-helm-check.yml        Helm chart: lint, render, Kubernetes schema (installs nothing)
 #   reusable-terraform-plan.yml    plan one folder (e.g. env/dev/storage)
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
@@ -45,6 +46,15 @@ jobs:
     permissions:
       contents: read
 
+  # ---- 1c. Helm chart is valid (lint + render + schema). Installs nothing. -----
+  helm:
+    name: Helm check
+    uses: $/.github/workflows/reusable-helm-check.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+
   # ---- 2. Plan every Terraform folder, in parallel. No apply. ------------------
   # The ONE list of folders: add a line here for each new folder.
   plan:
@@ -66,10 +76,10 @@ jobs:
       pull-requests: write     # plan comment on the PR
 
   # ---- 3. One fixed check for branch protection: "All checks passed". ---------
-  # Green only if the scan, the format check and EVERY plan passed.
+  # Green only if the scan, the format check, the Helm check and EVERY plan passed.
   all-checks:
     name: All checks passed
-    needs: [scan, format, plan]
+    needs: [scan, format, helm, plan]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -79,7 +89,8 @@ jobs:
         env:
           SCAN: ${{ needs.scan.result }}
           FORMAT: ${{ needs.format.result }}
+          HELM: ${{ needs.helm.result }}
           PLAN: ${{ needs.plan.result }}
         run: |
-          echo "scan=$SCAN format=$FORMAT plan=$PLAN"
-          [ "$SCAN" = "success" ] && [ "$FORMAT" = "success" ] && [ "$PLAN" = "success" ]
+          echo "scan=$SCAN format=$FORMAT helm=$HELM plan=$PLAN"
+          [ "$SCAN" = "success" ] && [ "$FORMAT" = "success" ] && [ "$HELM" = "success" ] && [ "$PLAN" = "success" ]

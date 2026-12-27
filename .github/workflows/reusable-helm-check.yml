@@ -1,0 +1,71 @@
+# =============================================================================
+# REUSABLE WORKFLOW: HELM CHECK - makes sure a Helm chart is valid. Called by checks.yml.
+# Installs NOTHING: no cluster, no deploy. Only reads and renders the chart.
+#
+#   uses: $/.github/workflows/reusable-helm-check.yml
+#   with:
+#     chart: helm/demo-app
+#
+#   helm lint     : chart structure and template errors
+#   helm template : renders the chart to plain Kubernetes YAML (what would be applied)
+#   kubeconform   : every rendered object matches the Kubernetes API schema
+# The chart's security settings are checked by Trivy in reusable-security-scan.yml.
+# =============================================================================
+name: helm-check (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      chart:
+        description: "Folder of the Helm chart, e.g. helm/demo-app"
+        type: string
+        required: true
+      kubernetes-version:
+        description: "Kubernetes version to validate against"
+        type: string
+        default: 1.31.0
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
+
+env:
+  # Tool images, pinned by digest (sha256): nobody can swap what runs by re-pushing a tag.
+  HELM_IMAGE: alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
+  # Tools run in Docker with the repo mounted read-only (they never change the code).
+  DOCKER_RUN: docker run --rm -v ${{ github.workspace }}:/repo:ro -w /repo
+  CHART: ${{ inputs.chart }}
+  K8S_VERSION: ${{ inputs.kubernetes-version }}
+
+jobs:
+  check:
+    name: lint + template + schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # --strict: warnings fail too.
+      - name: helm lint
+        run: $DOCKER_RUN "$HELM_IMAGE" lint --strict "$CHART"
+
+      # Render the chart exactly as it would be installed, and show it on the run Summary.
+      - name: helm template
+        run: |
+          $DOCKER_RUN "$HELM_IMAGE" template demo "$CHART" > rendered.yaml
+          { echo "## Helm - rendered $CHART"; echo '```yaml'; cat rendered.yaml; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Check every object against the official Kubernetes schema (typos, wrong fields).
+      # -strict: unknown fields fail. Reads from stdin, so no file is mounted.
+      - name: kubeconform - Kubernetes schema
+        run: |
+          docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary \
+            -kubernetes-version "$K8S_VERSION" - < rendered.yaml
