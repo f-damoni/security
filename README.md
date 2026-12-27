@@ -37,7 +37,8 @@ Every Terraform folder uses the same files: `versions.tf` (versions + state back
 
 | Workflow | When | What runs |
 |---|---|---|
-| `pr-and-nightly-checks.yml` | every PR, merge to `main`, every night | scan -> plan each dev folder (PR comment per folder). Never changes Azure. Nightly: fails on **drift** |
+| `pr-checks.yml` | every pull request | only what the PR touches: scan + format always, Helm and/or Terraform plan (PR comments). Never changes Azure. Gate: **All checks passed** |
+| `nightly-scan.yml` | every night 05:00 UTC (or Run workflow) | everything: scan, format, Helm, Terraform plans. Fails on **drift**. Never changes Azure |
 | `deploy-dev-storage.yml` | merge to `main` that changes `env/dev/storage`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
 | `deploy-dev-helm.yml` | merge to `main` that changes `helm/demo-app` or the helm workflows (or Run workflow by hand) | scan -> Helm validate + security -> Helm plan -> **your Approve** (azure-dev) -> Helm apply. **Apply is skipped until AKS exists** |
 | `deploy-dev-identity.yml` | merge to `main` that changes `env/dev/identity`, `modules/managed-identity` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
@@ -61,7 +62,7 @@ Each environment has its own deploy identity: the dev one can't touch prod.
 
 To add a new part: write (or reuse) a module in `modules/`, create a folder like
 `env/dev/<part>` that calls it (own backend `key`), add the folder to the matrix in
-`pr-and-nightly-checks.yml`, and copy a `deploy-dev-<part>.yml` with the new folder and paths.
+`pr-checks.yml`, and copy a `deploy-dev-<part>.yml` with the new folder and paths.
 
 Plan and apply show the same summary: the result line, a table with each resource as
 **add**, **change** or **delete**, and the full output folded. The apply job saves a

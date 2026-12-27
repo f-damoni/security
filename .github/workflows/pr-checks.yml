@@ -1,13 +1,9 @@
 # =============================================================================
-# PR AND NIGHTLY CHECKS - runs on every PR, every merge to main, and every night
-# (05:00 UTC). This is the ONE scheduled scan of everything.
-# Scans the code and PLANS every dev folder. It never changes Azure.
-# Deploying is separate: deploy-dev-storage.yml and deploy-dev-identity.yml.
-# Prod is not in the pipeline for now (env/prod code is kept for later).
-#
-#   Pull request   : security scan + format -> plan each dev folder (one PR comment per folder)
-#   Merge to main  : security scan + format -> plan each dev folder
-#   Every night    : security scan + format -> plan each dev folder; fails if Azure was changed by hand (drift)
+# PR CHECKS - runs on every pull request. Never changes Azure, needs no approval.
+# Checks only what the PR touches (reusable-changes.yml): a Terraform-only PR
+# skips the Helm jobs and the other way round. The security scan always runs.
+# "All checks passed" is the required check: red = merge blocked.
+# The nightly scan of everything is a separate file: nightly-scan.yml.
 #
 # The work lives in reusable files:
 #   reusable-changes.yml           what the PR changed: skip Helm or Terraform jobs it doesn't need
@@ -16,18 +12,13 @@
 #   reusable-helm-validate.yml     Helm: lint + Kubernetes schema
 #   reusable-helm-security.yml     Helm: Trivy on the chart (PR comment)
 #   reusable-helm-plan.yml         Helm: what would change (PR comment)
-#   reusable-terraform-plan.yml    plan one folder (e.g. env/dev/storage)
+#   reusable-terraform-plan.yml    Terraform plan of one folder (PR comment)
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
-name: PR and nightly checks - scan + plan (no deploy)
+name: PR checks - scan + plan (no deploy)
 
 on:
   pull_request:            # every pull request
-  push:
-    branches: [main]       # every merge to main
-  schedule:
-    - cron: "0 5 * * *"    # every night 05:00 UTC: drift check + fresh security scan
-  workflow_dispatch:       # manual "Run workflow" button (plan only)
 
 # The GitHub token can only READ the code by default.
 # Each job gives the reusable workflow only the extra rights it needs.

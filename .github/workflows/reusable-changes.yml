@@ -56,7 +56,7 @@ jobs:
             gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > files.txt
             echo "Changed files:"; cat files.txt
             # Files that affect every check: the checks workflow, this file, shared scripts/actions.
-            ALL='^(\.github/workflows/(pr-and-nightly-checks|reusable-changes)\.yml|\.github/actions/|scripts/)'
+            ALL='^(\.github/workflows/(pr-checks|reusable-changes)\.yml|\.github/actions/|scripts/)'
             TF_FILES='^(env/|modules/|bootstrap/|\.github/workflows/reusable-terraform-)'
             HELM_FILES='^(helm/|\.github/workflows/reusable-helm-)'
             TF=false; HELM=false
