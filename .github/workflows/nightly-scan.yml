@@ -1,0 +1,99 @@
+# =============================================================================
+# NIGHTLY SCAN - every night 05:00 UTC, on main. Checks EVERYTHING, never deploys.
+#   - security scan of the whole repo (new vulnerability rules come out every day)
+#   - Terraform format, Helm validate / security / plan
+#   - Terraform plan of every dev folder: fails on DRIFT (Azure changed by hand)
+# Results: run Summary + Security -> Code scanning (fixed problems close by themselves).
+# Also: Actions -> this workflow -> Run workflow, to run it now.
+# Pull requests use pr-checks.yml; both call the same reusable workflows.
+# =============================================================================
+name: Nightly scan - everything + drift (no deploy)
+
+on:
+  schedule:
+    - cron: "0 5 * * *"    # every night 05:00 UTC
+  workflow_dispatch:       # manual "Run workflow" button
+
+# The GitHub token can only READ the code by default.
+# Each job gives the reusable workflow only the extra rights it needs.
+permissions:
+  contents: read
+
+jobs:
+  # ---- 1. Security scan of the whole repo. Must pass, or nothing else runs. ---
+  scan:
+    name: Security scan
+    uses: $/.github/workflows/reusable-security-scan.yml
+    permissions:
+      contents: read
+      security-events: write   # upload results to the Security tab
+
+  # ---- 1b. Terraform code style, in parallel with the scan. -------------------
+  format:
+    name: Terraform format
+    uses: $/.github/workflows/reusable-terraform-format.yml
+    permissions:
+      contents: read
+
+  # ---- 1c. Helm chart: valid, secure, and what would change. Installs nothing. --
+  helm-validate:
+    name: Helm validate
+    uses: $/.github/workflows/reusable-helm-validate.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+
+  helm-security:
+    name: Helm security
+    uses: $/.github/workflows/reusable-helm-security.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # required by the called workflow (only used on PRs)
+
+  helm-plan:
+    name: Helm plan
+    uses: $/.github/workflows/reusable-helm-plan.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # required by the called workflow (only used on PRs)
+
+  # ---- 2. Plan every Terraform folder, in parallel. No apply. ------------------
+  # The ONE list of folders: add a line here for each new folder.
+  plan:
+    name: Plan ${{ matrix.folder }}
+    needs: [scan, format]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { env: dev, folder: env/dev/storage }
+          - { env: dev, folder: env/dev/identity }
+    uses: $/.github/workflows/reusable-terraform-plan.yml
+    with:
+      environment: ${{ matrix.env }}
+      folder: ${{ matrix.folder }}
+    permissions:
+      contents: read
+      id-token: write          # OIDC login to Azure (read-only plan identity)
+      pull-requests: write     # required by the called workflow (only used on PRs)
+
+  # ---- 3. One result for the whole night: red if anything failed. -------------
+  all-checks:
+    name: Nightly result
+    needs: [scan, format, helm-validate, helm-security, helm-plan, plan]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every job passed
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = "success" ] || exit 1; done
