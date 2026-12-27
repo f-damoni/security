@@ -46,6 +46,7 @@ Reusable building blocks:
 
 | File | Does |
 |---|---|
+| `.github/workflows/reusable-changes.yml` | what a PR changed: a Terraform-only PR skips the Helm jobs, a Helm-only PR skips the Terraform plans. Security scan always runs; main and nightly run everything |
 | `.github/workflows/reusable-security-scan.yml` | **security**: Trivy (Terraform settings + secrets), zizmor (workflows), alerts in the Security tab |
 | `.github/workflows/reusable-terraform-format.yml` | code style: terraform fmt + bootstrap validate |
 | `.github/workflows/reusable-helm-validate.yml` | Helm: lint + Kubernetes schema (kubeconform) |
