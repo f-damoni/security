@@ -1,0 +1,114 @@
+# =============================================================================
+# REUSABLE WORKFLOW: HELM APPLY - installs / upgrades the chart in AKS.
+#
+#   uses: $/.github/workflows/reusable-helm-apply.yml
+#   with:
+#     environment: dev
+#     chart: helm/demo-app
+#     release: demo-app
+#
+#   - only on main, and only when the repo variable AKS_CLUSTER_NAME is set
+#     (there is NO AKS yet, so today this job is skipped: nothing is applied)
+#   - waits for you to click "Approve" (rule on the azure-<env> environment)
+#   - logs in with OIDC as that environment's deploy identity (no secrets)
+#   - helm upgrade --install --atomic: if the rollout fails, it rolls back by itself
+#
+# To turn it on later: create AKS with Terraform, set repo variables
+# AKS_CLUSTER_NAME and AKS_RESOURCE_GROUP, and give the deploy identity the
+# "Azure Kubernetes Service Cluster User Role" + an RBAC role on the namespace.
+# =============================================================================
+name: Reusable - Helm apply
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "dev or prod - picks the Azure identity and approval environment"
+        type: string
+        required: true
+      chart:
+        description: "Folder of the Helm chart, e.g. helm/demo-app"
+        type: string
+        required: true
+      release:
+        description: "Helm release name"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
+
+env:
+  HELM_VERSION: v3.19.0
+  # Official checksum from get.helm.sh: the download is verified before use.
+  HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
+  KUBELOGIN_VERSION: v0.2.23
+  CHART: ${{ inputs.chart }}
+  RELEASE: ${{ inputs.release }}
+
+jobs:
+  apply:
+    name: Apply (needs approval)
+    # Never from a branch or PR, and skipped while there is no cluster.
+    if: github.ref == 'refs/heads/main' && vars.AKS_CLUSTER_NAME != ''
+    runs-on: ubuntu-latest
+    environment: azure-${{ inputs.environment }}   # the job pauses here until you approve
+    timeout-minutes: 20
+    concurrency:
+      group: helm-${{ inputs.environment }}-${{ inputs.release }}
+      cancel-in-progress: false
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}   # this environment's deploy identity
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AKS_CLUSTER_NAME: ${{ vars.AKS_CLUSTER_NAME }}
+      AKS_RESOURCE_GROUP: ${{ vars.AKS_RESOURCE_GROUP }}
+    permissions:
+      contents: read
+      id-token: write          # allowed to ask for the OIDC token to log in to Azure
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # Helm, pinned version, checksum verified (not whatever is on the runner).
+      - name: Install Helm
+        run: |
+          curl -fsSLo helm.tgz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz linux-amd64/helm
+          echo "$PWD/linux-amd64" >> "$GITHUB_PATH"
+
+      # OIDC login with the az CLI already on the runner (no third-party action).
+      # The short-lived token is masked in the log.
+      - name: Azure login (OIDC, no secrets)
+        run: |
+          TOKEN=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          az login --service-principal -u "$ARM_CLIENT_ID" -t "$ARM_TENANT_ID" \
+            --federated-token "$TOKEN" --output none
+          az account set --subscription "$ARM_SUBSCRIPTION_ID"
+
+      # Cluster access with Entra ID (no cluster admin key): kubelogin uses the az login.
+      - name: Connect to AKS
+        run: |
+          az aks install-cli --kubelogin-version "$KUBELOGIN_VERSION" --install-location ./kubectl --kubelogin-install-location ./kubelogin
+          echo "$PWD" >> "$GITHUB_PATH"
+          az aks get-credentials -g "$AKS_RESOURCE_GROUP" -n "$AKS_CLUSTER_NAME" --overwrite-existing
+          ./kubelogin convert-kubeconfig -l azurecli
+
+      # --atomic: roll back by itself if the pods don't become ready.
+      - name: helm upgrade --install
+        run: |
+          {
+            echo "## Helm apply - $RELEASE ($CHART)"
+            echo '```'
+            helm upgrade --install "$RELEASE" "$CHART" --atomic --wait --timeout 5m --create-namespace \
+              --namespace "$(grep '^namespace:' "$CHART/values.yaml" | awk '{print $2}')" 2>&1
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

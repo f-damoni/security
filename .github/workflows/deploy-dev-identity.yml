@@ -1,6 +1,6 @@
 # =============================================================================
 # DEPLOY DEV IDENTITY (env/dev/identity) - starts by itself when a merge to main changes it
-# (see "paths" below), or by hand: Actions -> "deploy-dev-identity" -> Run workflow (main).
+# (see "paths" below), or by hand: Actions -> "Deploy dev - identity (Terraform)" -> Run workflow (main).
 #
 #   scan -> plan env/dev/identity -> WAIT for your Approve (azure-dev) -> apply
 #
@@ -8,7 +8,7 @@
 # code that was checked. Only the dev deploy identity is used: it has no rights
 # on the other environment.
 # =============================================================================
-name: deploy-dev-identity
+name: Deploy dev - identity (Terraform)
 
 on:
   # Automatic: a merge to main that changes something dev identity is built from.

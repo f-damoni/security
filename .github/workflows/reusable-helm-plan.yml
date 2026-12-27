@@ -1,0 +1,88 @@
+# =============================================================================
+# REUSABLE WORKFLOW: HELM PLAN - what WOULD change. Installs nothing.
+#
+#   uses: $/.github/workflows/reusable-helm-plan.yml
+#   with:
+#     chart: helm/demo-app
+#
+# Renders the chart and compares it with the previous version:
+#   pull request : main (the PR's base) vs this PR
+#   main         : the previous commit vs this commit
+# ("-" removed, "+" added). Shown on the run Summary and as a PR comment.
+# Once AKS exists this can compare with what is really installed (helm get manifest).
+# =============================================================================
+name: Reusable - Helm plan
+
+on:
+  workflow_call:
+    inputs:
+      chart:
+        description: "Folder of the Helm chart, e.g. helm/demo-app"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
+
+env:
+  HELM: docker run --rm -v ${{ github.workspace }}:/repo:ro -w /repo alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9
+  CHART: ${{ inputs.chart }}
+
+jobs:
+  plan:
+    name: rendered diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write     # post the plan as a PR comment
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2       # also the previous commit, to compare with on main
+
+      # The version to compare with: the PR's base, or the previous commit.
+      - name: Previous version
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          REF="${BASE_SHA:-HEAD^}"
+          git fetch -q --depth=1 origin "$REF" 2>/dev/null || true
+          mkdir .base
+          git archive "$REF" -- "$CHART" 2>/dev/null | tar -x -C .base || true
+
+      - name: Render both and compare
+        run: |
+          $HELM template demo "$CHART" > new.yaml
+          if [ -d ".base/$CHART" ]; then
+            $HELM template demo ".base/$CHART" > old.yaml
+          else
+            : > old.yaml   # new chart: everything is added
+          fi
+          diff -u --label "before" --label "after" old.yaml new.yaml > changes.diff || true
+          {
+            echo "## Helm plan - $CHART"
+            if [ -s changes.diff ]; then
+              echo "What would change in the Kubernetes objects (\`-\` removed, \`+\` added):"
+              echo; echo '```diff'; cat changes.diff; echo '```'
+            else
+              echo "No changes to the Kubernetes objects."
+            fi
+            echo "<details><summary>Full rendered YAML</summary>"
+            echo; echo '```yaml'; cat new.yaml; echo '```'; echo "</details>"
+          } > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          MARKER: "helm-plan: ${{ inputs.chart }}"
+        run: bash scripts/pr-comment.sh "$MARKER" summary.md

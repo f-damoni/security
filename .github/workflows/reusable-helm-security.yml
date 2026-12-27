@@ -1,0 +1,77 @@
+# =============================================================================
+# REUSABLE WORKFLOW: HELM SECURITY - is the chart secure? Fails on any finding.
+#
+#   uses: $/.github/workflows/reusable-helm-security.yml
+#   with:
+#     chart: helm/demo-app
+#
+# Trivy renders the chart and checks the pod settings: root user, privileges,
+# capabilities, limits, namespace, registry... Table: severity, line, problem, fix.
+# Shown on the run Summary and as a PR comment (updated on each push).
+# =============================================================================
+name: Reusable - Helm security
+
+on:
+  workflow_call:
+    inputs:
+      chart:
+        description: "Folder of the Helm chart, e.g. helm/demo-app"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
+  CHART: ${{ inputs.chart }}
+
+jobs:
+  security:
+    name: Trivy chart settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write     # post the findings as a PR comment
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Trivy - chart settings
+        run: |
+          set +e
+          docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" "$TRIVY_IMAGE" \
+            fs -q --scanners misconfig --exit-code 1 \
+            --format template --template "@scripts/table.tpl" "$CHART" > table.md
+          CODE=$?
+          set -e
+          {
+            echo "## Helm security - $CHART"
+            if [ "$CODE" -eq 0 ]; then
+              echo "No findings: the chart passes every Trivy Kubernetes check."
+            else
+              echo "Fix these (or add \`#trivy:ignore:<ID>\` with the reason above it):"
+              echo; cat table.md
+            fi
+          } > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "$CODE" > code.txt
+
+      - name: Post on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          MARKER: "helm-security: ${{ inputs.chart }}"
+        run: bash scripts/pr-comment.sh "$MARKER" summary.md
+
+      # Fail AFTER posting, so the PR shows what to fix.
+      - name: Result
+        run: exit "$(cat code.txt)"

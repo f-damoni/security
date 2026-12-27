@@ -1,6 +1,6 @@
 # =============================================================================
 # DEPLOY DEV STORAGE (env/dev/storage) - starts by itself when a merge to main changes it
-# (see "paths" below), or by hand: Actions -> "deploy-dev-storage" -> Run workflow (main).
+# (see "paths" below), or by hand: Actions -> "Deploy dev - storage (Terraform)" -> Run workflow (main).
 #
 #   scan -> plan env/dev/storage -> WAIT for your Approve (azure-dev) -> apply
 #
@@ -8,7 +8,7 @@
 # code that was checked. Only the dev deploy identity is used: it has no rights
 # on the other environment.
 # =============================================================================
-name: deploy-dev-storage
+name: Deploy dev - storage (Terraform)
 
 on:
   # Automatic: a merge to main that changes something dev storage is built from.

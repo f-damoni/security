@@ -12,7 +12,7 @@
 #   nightly       : fails if Azure differs from the code (drift)
 # Applying is a separate file: reusable-terraform-apply.yml.
 # =============================================================================
-name: terraform-plan (reusable)
+name: Reusable - Terraform plan
 
 on:
   workflow_call:

@@ -4,7 +4,7 @@
 #   validate : bootstrap is valid (the other folders are validated before each plan)
 # No Azure login needed. Fix the layout locally with: terraform fmt -recursive
 # =============================================================================
-name: terraform-format (reusable)
+name: Reusable - Terraform format
 
 on:
   workflow_call:

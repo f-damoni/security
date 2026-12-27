@@ -12,7 +12,7 @@
 #   - plans again right after approval and applies exactly that saved plan
 # Only the deploy-*.yml workflows call this file.
 # =============================================================================
-name: terraform-apply (reusable)
+name: Reusable - Terraform apply
 
 on:
   workflow_call:

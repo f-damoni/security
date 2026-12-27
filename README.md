@@ -39,6 +39,7 @@ Every Terraform folder uses the same files: `versions.tf` (versions + state back
 |---|---|---|
 | `checks.yml` | every PR, merge to `main`, every night | scan -> plan each dev folder (PR comment per folder). Never changes Azure. Nightly: fails on **drift** |
 | `deploy-dev-storage.yml` | merge to `main` that changes `env/dev/storage`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
+| `deploy-dev-helm.yml` | merge to `main` that changes `helm/demo-app` or the helm workflows (or Run workflow by hand) | scan -> Helm validate + security -> Helm plan -> **your Approve** (azure-dev) -> Helm apply. **Apply is skipped until AKS exists** |
 | `deploy-dev-identity.yml` | merge to `main` that changes `env/dev/identity`, `modules/managed-identity` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
 
 Reusable building blocks:
@@ -47,7 +48,10 @@ Reusable building blocks:
 |---|---|
 | `.github/workflows/reusable-security-scan.yml` | **security**: Trivy (Terraform settings + secrets), zizmor (workflows), alerts in the Security tab |
 | `.github/workflows/reusable-terraform-format.yml` | code style: terraform fmt + bootstrap validate |
-| `.github/workflows/reusable-helm-check.yml` | Helm chart: lint, render, Kubernetes schema check. Installs nothing |
+| `.github/workflows/reusable-helm-validate.yml` | Helm: lint + Kubernetes schema (kubeconform) |
+| `.github/workflows/reusable-helm-security.yml` | Helm: Trivy on the chart, table + PR comment. Fails on findings |
+| `.github/workflows/reusable-helm-plan.yml` | Helm: what would change (rendered diff) + PR comment. Installs nothing |
+| `.github/workflows/reusable-helm-apply.yml` | Helm: `helm upgrade --install --atomic` after approval. Skipped until AKS exists |
 | `.github/workflows/reusable-terraform-plan.yml` | plan one folder (read-only identity, PR comment, drift check) |
 | `.github/workflows/reusable-terraform-apply.yml` | apply one folder after approval (deploy identity) |
 | `.github/actions/terraform-setup` | install Terraform, init, validate |

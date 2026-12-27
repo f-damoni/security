@@ -7,7 +7,7 @@
 # Security -> Code scanning (they close by themselves once fixed).
 # Code style (terraform fmt) is a separate file: reusable-terraform-format.yml.
 # =============================================================================
-name: security-scan (reusable)
+name: Reusable - Security scan
 
 on:
   workflow_call:
