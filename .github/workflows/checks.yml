@@ -36,17 +36,22 @@ jobs:
       contents: read
       security-events: write   # upload results to the Security tab
 
-  # ---- 2. Plan dev and prod (folders env/dev, env/prod), in parallel. No apply. --
+  # ---- 2. Plan every Terraform folder, in parallel. No apply. ------------------
+  # The ONE list of folders: add a line here for each new folder.
   plan:
-    name: Plan ${{ matrix.env }}
+    name: Plan ${{ matrix.folder }}
     needs: scan
     strategy:
       fail-fast: false
       matrix:
-        env: [dev, prod]
+        include:
+          - { env: dev, folder: env/dev/storage }
+          - { env: dev, folder: env/dev/identity }
+          - { env: prod, folder: env/prod }
     uses: $/.github/workflows/reusable-terraform-plan.yml
     with:
       environment: ${{ matrix.env }}
+      folder: ${{ matrix.folder }}
     permissions:
       contents: read
       id-token: write          # OIDC login to Azure (read-only plan identity)

@@ -24,8 +24,10 @@ Free GitHub runners. Azure login uses OIDC, so no passwords are stored in GitHub
 | Folder | What |
 |---|---|
 | `bootstrap/` | state storage, resource groups and the GitHub identities. Applied once, locally, by an admin |
-| `env/dev/`, `env/prod/` | one folder per environment. Each calls the modules and has its own state file |
-| `modules/storage-account/` | secure, low-cost storage account, reused by both environments |
+| `env/dev/storage/`, `env/dev/identity/` | dev, one folder per part. Each calls a module, has its own state file and its own deploy workflow |
+| `env/prod/` | prod (storage). Split like dev later |
+| `modules/storage-account/` | secure, low-cost storage account |
+| `modules/managed-identity/` | user-assigned managed identity (free), with no rights by default |
 
 Every Terraform folder uses the same files: `versions.tf` (versions + state backend),
 `providers.tf`, `locals.tf` (names and tags), `main.tf` (resources / module calls),
@@ -34,22 +36,24 @@ Every Terraform folder uses the same files: `versions.tf` (versions + state back
 | Workflow | When | What runs |
 |---|---|---|
 | `checks.yml` | every PR, merge to `main`, every night | scan -> plan dev + prod (PR comment per env). Never changes Azure. Nightly: fails on **drift** |
-| `deploy-dev.yml` | merge to `main` that changes `env/dev`, `modules` or the terraform workflows (or Run workflow by hand) | scan -> plan dev -> **your Approve** (azure-dev) -> apply |
-| `deploy-prod.yml` | merge to `main` that changes `env/prod`, `modules` or the terraform workflows (or Run workflow by hand) | scan -> plan prod -> **your Approve** (azure-prod) -> apply |
+| `deploy-dev-storage.yml` | merge to `main` that changes `env/dev/storage`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
+| `deploy-dev-identity.yml` | merge to `main` that changes `env/dev/identity`, `modules/managed-identity` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
+| `deploy-prod.yml` | merge to `main` that changes `env/prod`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan prod -> **your Approve** (azure-prod) -> apply |
 
 Reusable building blocks:
 
 | File | Does |
 |---|---|
 | `.github/workflows/reusable-scan.yml` | Trivy (settings + secrets), zizmor (workflows), terraform fmt |
-| `.github/workflows/reusable-terraform-plan.yml` | plan `env/<env>` (read-only identity, PR comment, drift check) |
-| `.github/workflows/reusable-terraform-apply.yml` | apply `env/<env>` after approval (deploy identity) |
+| `.github/workflows/reusable-terraform-plan.yml` | plan one folder (read-only identity, PR comment, drift check) |
+| `.github/workflows/reusable-terraform-apply.yml` | apply one folder after approval (deploy identity) |
 | `.github/actions/terraform-setup` | install Terraform, init, validate |
 
 Each environment has its own deploy identity: the dev one can't touch prod.
 
-To add a resource to both environments: write (or reuse) a module in `modules/`, then call
-it from `env/dev/main.tf` and `env/prod/main.tf`.
+To add a new part: write (or reuse) a module in `modules/`, create a folder like
+`env/dev/<part>` that calls it (own backend `key`), add the folder to the matrix in
+`checks.yml`, and copy a `deploy-dev-<part>.yml` with the new folder and paths.
 
 Plan and apply show the same summary: the result line, a table with each resource as
 **add**, **change** or **delete**, and the full output folded. The apply job saves a

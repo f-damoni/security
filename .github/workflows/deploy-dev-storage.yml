@@ -1,24 +1,24 @@
 # =============================================================================
-# DEPLOY TO DEV - starts by itself when a merge to main changes dev code
-# (see "paths" below), or by hand: Actions -> "deploy-dev" -> Run workflow (main).
+# DEPLOY DEV STORAGE (env/dev/storage) - starts by itself when a merge to main changes it
+# (see "paths" below), or by hand: Actions -> "deploy-dev-storage" -> Run workflow (main).
 #
-#   scan -> plan env/dev -> WAIT for your Approve (azure-dev) -> apply
+#   scan -> plan env/dev/storage -> WAIT for your Approve (azure-dev) -> apply
 #
 # Uses the same reusable files as the check pipeline, so dev gets exactly the
 # code that was checked. Only the dev deploy identity is used: it has no rights
 # on the other environment.
 # =============================================================================
-name: deploy-dev
+name: deploy-dev-storage
 
 on:
-  # Automatic: a merge to main that changes something dev is built from.
+  # Automatic: a merge to main that changes something dev storage is built from.
   # Nothing is applied without your Approve on azure-dev.
   push:
     branches: [main]
     paths:
-      - "env/dev/**"                                   # the dev environment
-      - "modules/**"                                   # modules it calls
-      - ".github/workflows/deploy-dev.yml"             # this file
+      - "env/dev/storage/**"                           # this folder
+      - "modules/storage-account/**"                   # the module it calls
+      - ".github/workflows/deploy-dev-storage.yml"     # this file
       - ".github/workflows/reusable-terraform-*.yml"   # how plan / apply run
       - ".github/actions/terraform-setup/**"
   workflow_dispatch:       # manual "Run workflow" button (e.g. to re-deploy)
@@ -26,9 +26,9 @@ on:
 permissions:
   contents: read
 
-# One dev deploy at a time; a second run waits instead of running in parallel.
+# One dev storage deploy at a time; a second run waits instead of running in parallel.
 concurrency:
-  group: deploy-dev
+  group: deploy-dev-storage
   cancel-in-progress: false
 
 jobs:
@@ -43,11 +43,12 @@ jobs:
 
   # Plan with the read-only identity, so you see what will change before approving.
   plan:
-    name: Plan dev
+    name: Plan env/dev/storage
     needs: scan
     uses: $/.github/workflows/reusable-terraform-plan.yml
     with:
       environment: dev
+      folder: env/dev/storage
     permissions:
       contents: read
       id-token: write          # OIDC login to Azure (read-only plan identity)
@@ -55,11 +56,12 @@ jobs:
 
   # Waits for your Approve on azure-dev, then applies with the dev deploy identity.
   apply:
-    name: Apply dev
+    name: Apply env/dev/storage
     needs: plan
     uses: $/.github/workflows/reusable-terraform-apply.yml
     with:
       environment: dev
+      folder: env/dev/storage
     permissions:
       contents: read
       id-token: write          # OIDC login to Azure (deploy identity)

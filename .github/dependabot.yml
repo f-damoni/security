@@ -13,6 +13,6 @@ updates:
 
   # Terraform providers (azurerm, azuread)
   - package-ecosystem: terraform
-    directories: ["/bootstrap", "/env/*", "/modules/*"]
+    directories: ["/bootstrap", "/env/dev/*", "/env/prod", "/modules/*"]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }

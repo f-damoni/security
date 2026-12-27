@@ -1,15 +1,16 @@
 # =============================================================================
-# REUSABLE WORKFLOW: APPLY one environment (folder env/<environment>).
+# REUSABLE WORKFLOW: APPLY one Terraform folder.
 #
 #   uses: $/.github/workflows/reusable-terraform-apply.yml
 #   with:
-#     environment: prod         # dev or prod
+#     environment: prod              # dev or prod (identity + approval)
+#     folder: env/prod               # which Terraform folder
 #
 #   - only on main
 #   - waits for you to click "Approve" (rule on the azure-<env> environment)
 #   - uses that environment's deploy identity, which Azure trusts ONLY from there
 #   - plans again right after approval and applies exactly that saved plan
-# Only deploy-dev.yml / deploy-prod.yml call this file.
+# Only the deploy-*.yml workflows call this file.
 # =============================================================================
 name: terraform-apply (reusable)
 
@@ -17,7 +18,11 @@ on:
   workflow_call:
     inputs:
       environment:
-        description: "dev or prod - the folder env/<environment> is used"
+        description: "dev or prod - picks the Azure identity and approval environment"
+        type: string
+        required: true
+      folder:
+        description: "Terraform folder to run in, e.g. env/dev/storage"
         type: string
         required: true
       terraform-version:
@@ -34,8 +39,8 @@ defaults:
     shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
 
 env:
-  TF_DIR: env/${{ inputs.environment }}   # the environment folder, e.g. env/dev
-  TF_ENV: ${{ inputs.environment }}
+  TF_DIR: ${{ inputs.folder }}   # the Terraform folder, e.g. env/dev/storage
+  TF_ENV: ${{ inputs.folder }}   # label in summaries and PR comments
   # Azure login with OIDC: GitHub gets a short-lived token from Azure on each run.
   # No password or secret is stored in GitHub. These IDs are not secret.
   # ARM_CLIENT_ID is set in the job: this environment's deploy identity.
@@ -54,7 +59,7 @@ jobs:
     environment: azure-${{ inputs.environment }}   # the job pauses here until you approve
     timeout-minutes: 30        # counts after approval; waiting doesn't count
     concurrency:
-      group: tf-${{ inputs.environment }}
+      group: tf-${{ inputs.folder }}
       cancel-in-progress: false
     env:
       # Deploy identity of THIS environment: an environment variable on azure-<env>,
@@ -72,7 +77,7 @@ jobs:
       - uses: $/.github/actions/terraform-setup
         with:
           terraform-version: ${{ inputs.terraform-version }}
-          working-directory: env/${{ inputs.environment }}
+          working-directory: ${{ inputs.folder }}
 
       # Save a fresh plan right after approval. "concurrency" makes sure nobody else
       # changed this folder's state in between, so it matches the plan you reviewed.

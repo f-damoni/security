@@ -1,13 +1,14 @@
 # =============================================================================
-# REUSABLE WORKFLOW: PLAN one environment (folder env/<environment>). Changes nothing.
+# REUSABLE WORKFLOW: PLAN one Terraform folder. Changes nothing.
 #
 #   uses: $/.github/workflows/reusable-terraform-plan.yml
 #   with:
-#     environment: dev          # dev or prod
+#     environment: dev               # dev or prod (which identity)
+#     folder: env/dev/storage        # which Terraform folder
 #
 # Uses the read-only "plan" identity; no approval needed.
 #
-#   pull request  : plan, posted as a comment on the PR (one per environment)
+#   pull request  : plan, posted as a comment on the PR (one per folder)
 #   nightly       : fails if Azure differs from the code (drift)
 # Applying is a separate file: reusable-terraform-apply.yml.
 # =============================================================================
@@ -17,7 +18,11 @@ on:
   workflow_call:
     inputs:
       environment:
-        description: "dev or prod - the folder env/<environment> is used"
+        description: "dev or prod - picks the Azure identity and approval environment"
+        type: string
+        required: true
+      folder:
+        description: "Terraform folder to run in, e.g. env/dev/storage"
         type: string
         required: true
       terraform-version:
@@ -34,8 +39,8 @@ defaults:
     shell: bash   # bash -eo pipefail: a failure inside "cmd | tee" still fails the step
 
 env:
-  TF_DIR: env/${{ inputs.environment }}   # the environment folder, e.g. env/dev
-  TF_ENV: ${{ inputs.environment }}
+  TF_DIR: ${{ inputs.folder }}   # the Terraform folder, e.g. env/dev/storage
+  TF_ENV: ${{ inputs.folder }}   # label in summaries and PR comments
   # Azure login with OIDC: GitHub gets a short-lived token from Azure on each run.
   # No password or secret is stored in GitHub. These IDs are not secret.
   # ARM_CLIENT_ID is set in the job: the read-only plan identity.
@@ -52,10 +57,10 @@ jobs:
     name: Plan
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # One run at a time per environment, so two runs never use the same state at once.
-    # dev and prod run in parallel.
+    # One run at a time per folder, so two runs never use the same state at once.
+    # Different folders run in parallel.
     concurrency:
-      group: tf-${{ inputs.environment }}
+      group: tf-${{ inputs.folder }}
       cancel-in-progress: false
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}   # read-only identity
@@ -75,7 +80,7 @@ jobs:
       - uses: $/.github/actions/terraform-setup
         with:
           terraform-version: ${{ inputs.terraform-version }}
-          working-directory: env/${{ inputs.environment }}
+          working-directory: ${{ inputs.folder }}
 
       # Compare the code with what's in Azure. Saves the result to "tfplan".
       # -detailed-exitcode: 0 = no changes, 1 = error, 2 = there are changes.
@@ -106,8 +111,8 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform plan - $TF_ENV" plan.txt tfplan > summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      # On a pull request: post the summary as a comment, ONE comment per environment.
-      # A hidden marker (<!-- terraform-plan: env -->) finds this comment,
+      # On a pull request: post the summary as a comment, ONE comment per folder.
+      # A hidden marker (<!-- terraform-plan: folder -->) finds this comment,
       # so each push updates it instead of adding a new one.
       # The PR number is passed through env (not pasted into the script) as a safe habit.
       - name: Post plan on the pull request

@@ -17,7 +17,7 @@ on:
     branches: [main]
     paths:
       - "env/prod/**"                                  # the prod environment
-      - "modules/**"                                   # modules it calls
+      - "modules/storage-account/**"                   # the module it calls
       - ".github/workflows/deploy-prod.yml"            # this file
       - ".github/workflows/reusable-terraform-*.yml"   # how plan / apply run
       - ".github/actions/terraform-setup/**"
@@ -48,6 +48,7 @@ jobs:
     uses: $/.github/workflows/reusable-terraform-plan.yml
     with:
       environment: prod
+      folder: env/prod
     permissions:
       contents: read
       id-token: write          # OIDC login to Azure (read-only plan identity)
@@ -60,6 +61,7 @@ jobs:
     uses: $/.github/workflows/reusable-terraform-apply.yml
     with:
       environment: prod
+      folder: env/prod
     permissions:
       contents: read
       id-token: write          # OIDC login to Azure (deploy identity)
