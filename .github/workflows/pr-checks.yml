@@ -1,15 +1,15 @@
 # =============================================================================
 # PR CHECKS - runs on EVERY pull request. Small and always the same:
-#   security scan (Trivy + zizmor) + Terraform format -> "All checks passed"
+#   security scan (Trivy + zizmor: Terraform, Helm, secrets, workflows) -> "All checks passed"
 # "All checks passed" is the required check: red = merge blocked.
 #
 # Plans run in the deploy workflows on PRs that touch their files:
-#   deploy-dev-storage.yml / deploy-dev-identity.yml  Terraform plan (PR comment)
+#   deploy-dev-storage.yml / deploy-dev-identity.yml  Terraform format + plan (PR comment)
 #   deploy-dev-helm.yml                               Helm validate, security, plan
 # The nightly scan of everything is nightly-scan.yml.
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
-name: PR checks - security scan + format (no deploy)
+name: PR checks - security scan (no deploy)
 
 on:
   pull_request:            # every pull request
@@ -28,17 +28,10 @@ jobs:
       contents: read
       security-events: write   # upload results to the Security tab
 
-  # Terraform code style + bootstrap validate.
-  format:
-    name: Terraform format
-    uses: $/.github/workflows/reusable-terraform-format.yml
-    permissions:
-      contents: read
-
-  # One fixed check for branch protection: green only if both passed.
+  # One fixed check for branch protection: green only if the scan passed.
   all-checks:
     name: All checks passed
-    needs: [scan, format]
+    needs: [scan]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

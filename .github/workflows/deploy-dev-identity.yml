@@ -2,7 +2,7 @@
 # DEPLOY DEV IDENTITY (env/dev/identity) - runs on a PR or merge to main that changes it
 # (see "paths" below), or by hand: Actions -> "Deploy dev - identity (Terraform)" -> Run workflow (main).
 #
-#   PR    : scan -> plan (PR comment). Never applies.
+#   PR    : scan + format -> plan (PR comment). Never applies.
 #   main  : scan -> plan env/dev/identity -> WAIT for your Approve (azure-dev) -> apply
 #
 # Apply runs only on main (checked in reusable-terraform-apply.yml), so a PR can't
@@ -48,10 +48,17 @@ jobs:
       contents: read
       security-events: write
 
+  # Terraform code style + bootstrap validate (only runs when Terraform changes).
+  format:
+    name: Terraform format
+    uses: $/.github/workflows/reusable-terraform-format.yml
+    permissions:
+      contents: read
+
   # Plan with the read-only identity, so you see what will change before approving.
   plan:
     name: Plan env/dev/identity
-    needs: scan
+    needs: [scan, format]
     uses: $/.github/workflows/reusable-terraform-plan.yml
     with:
       environment: dev

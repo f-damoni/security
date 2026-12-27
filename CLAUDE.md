@@ -19,14 +19,14 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 - `scripts/scan.sh <folder>` runs Trivy (misconfig + secret) in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix; `scripts/tf-summary.sh` writes the same plan/apply summary for both jobs.
 - Two environments, dev and prod, built from the same modules.
 - Workflows are split into reusable files; keep it that way and put new logic in a reusable file, not in an entry workflow:
-  - `.github/workflows/pr-checks.yml` - entry: EVERY PR. Only security scan + Terraform format -> gate "All checks passed" (the required check). Plans run in the deploy workflows.
+  - `.github/workflows/pr-checks.yml` - entry: EVERY PR. Only the security scan -> gate "All checks passed" (the required check). Plans run in the deploy workflows.
   - `.github/workflows/nightly-scan.yml` - entry: schedule 05:00 UTC + manual Run workflow only (not on PR or push). Everything: scan, format, Helm, Terraform plans with drift check. Gate job "Nightly result". Never applies.
-  - `.github/workflows/deploy-dev-storage.yml`, `deploy-dev-identity.yml` - entry, one per folder: on a PR that changes that folder, its module or the terraform workflows: scan -> plan (PR comment), never apply. On a merge to main (same paths) or Run workflow: scan -> plan -> approval (`azure-dev`) -> apply. Concurrency per branch.
+  - `.github/workflows/deploy-dev-storage.yml`, `deploy-dev-identity.yml` - entry, one per folder: on a PR that changes that folder, its module or the terraform workflows: scan + format -> plan (PR comment), never apply. On a merge to main (same paths) or Run workflow: scan -> plan -> approval (`azure-dev`) -> apply. Concurrency per branch.
   - `.github/workflows/reusable-security-scan.yml` - reusable: the security scan - Trivy (Terraform + secrets), zizmor (workflows), SARIF upload to Security -> Code scanning.
   - `.github/workflows/deploy-dev-helm.yml` - entry: demo-app (Helm). On a PR touching the chart: scan -> validate + security -> plan (PR comments). On main: the same -> approval (`azure-dev`) -> apply. Apply is skipped until the repo variable `AKS_CLUSTER_NAME` is set (no AKS yet).
   - `.github/workflows/reusable-helm-validate.yml` / `-security.yml` / `-plan.yml` / `-apply.yml` - reusable Helm steps, same split as Terraform. Plan = rendered diff vs the PR base or previous commit. Apply = OIDC `az login` (no third-party action), kubelogin, Helm binary checksum-verified, `helm upgrade --install --atomic`. `scripts/pr-comment.sh` posts/updates one PR comment per marker.
   - Workflow `name:` format: entries `PR checks - ...` / `Nightly scan - ...` / `Deploy <env> - <part> (<tool>)`; reusable `Reusable - <Tool> <step>`.
-  - `.github/workflows/reusable-terraform-format.yml` - reusable: code style, not security - terraform fmt + bootstrap validate (pr-checks.yml and nightly-scan.yml).
+  - `.github/workflows/reusable-terraform-format.yml` - reusable: code style, not security - terraform fmt + bootstrap validate (Terraform deploy workflows and nightly-scan.yml; not on Helm-only PRs).
   - `.github/workflows/reusable-terraform-plan.yml` - reusable: plan `env/<environment>` (PR comment per env, nightly drift check). Read-only identity.
   - `.github/workflows/reusable-terraform-apply.yml` - reusable: apply `env/<environment>` after approval, main only. Deploy identity.
   - `.github/actions/terraform-setup` - composite action: install Terraform, init, validate.
