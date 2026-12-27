@@ -20,7 +20,8 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 - Workflows are split into reusable files; keep it that way and put new logic in a reusable file, not in an entry workflow:
   - `.github/workflows/checks.yml` - entry: PR, push to main, nightly. Scan + plan every dev folder, never applies. Gate job "All checks passed" is the required check.
   - `.github/workflows/deploy-dev-storage.yml`, `deploy-dev-identity.yml` - entry, one per folder: automatic on a merge to main that changes that folder, the module it calls or the terraform workflows, or manual Run workflow. Scan -> plan -> approval (`azure-dev`) -> apply.
-  - `.github/workflows/reusable-scan.yml` - reusable: Trivy, zizmor, terraform fmt, bootstrap validate, SARIF upload.
+  - `.github/workflows/reusable-security-scan.yml` - reusable: the security scan - Trivy (Terraform + secrets), zizmor (workflows), SARIF upload to Security -> Code scanning.
+  - `.github/workflows/reusable-terraform-format.yml` - reusable: code style, not security - terraform fmt + bootstrap validate (checks.yml only).
   - `.github/workflows/reusable-terraform-plan.yml` - reusable: plan `env/<environment>` (PR comment per env, nightly drift check). Read-only identity.
   - `.github/workflows/reusable-terraform-apply.yml` - reusable: apply `env/<environment>` after approval, main only. Deploy identity.
   - `.github/actions/terraform-setup` - composite action: install Terraform, init, validate.

@@ -1,11 +1,13 @@
 # =============================================================================
-# REUSABLE WORKFLOW: code checks for the whole repo. Called by checks.yml.
-#   Trivy  : insecure Terraform settings + secrets in any file
+# REUSABLE WORKFLOW: SECURITY SCAN of the whole repo.
+# Called by checks.yml (every PR, main, nightly) and by every deploy-*.yml.
+#   Trivy  : insecure Terraform settings + secrets (passwords, keys) in any file
 #   zizmor : security problems in the GitHub workflows and actions themselves
-#   fmt    : all Terraform code uses the standard layout; bootstrap is valid
-# Results: table on the run Summary + alerts in Security -> Code scanning.
+# Fails on any finding. Results: table on the run Summary + alerts in
+# Security -> Code scanning (they close by themselves once fixed).
+# Code style (terraform fmt) is a separate file: reusable-terraform-format.yml.
 # =============================================================================
-name: scan (reusable)
+name: security-scan (reusable)
 
 on:
   workflow_call:
@@ -27,7 +29,7 @@ env:
 
 jobs:
   scan:
-    name: Code checks
+    name: Trivy + zizmor
     runs-on: ubuntu-latest
     timeout-minutes: 10       # stop a hung job instead of running for 6 hours (default)
     permissions:
@@ -63,17 +65,6 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           $DOCKER_RUN -e GH_TOKEN "$ZIZMOR_IMAGE" --format plain . | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-
-      # Terraform layout for the whole repo + bootstrap check (no Azure login needed).
-      # Fix layout locally with: terraform fmt -recursive
-      - uses: $/.github/actions/terraform-setup
-        if: always()
-        with:
-          working-directory: bootstrap
-          backend: "false"
-      - name: Terraform format check
-        if: always()
-        run: terraform fmt -check -recursive -diff
 
       # Same scans as SARIF, for Security -> Code scanning (free for public repos).
       # One fixed category per tool, so fixed problems close by themselves on the next scan.

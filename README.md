@@ -43,7 +43,8 @@ Reusable building blocks:
 
 | File | Does |
 |---|---|
-| `.github/workflows/reusable-scan.yml` | Trivy (settings + secrets), zizmor (workflows), terraform fmt |
+| `.github/workflows/reusable-security-scan.yml` | **security**: Trivy (Terraform settings + secrets), zizmor (workflows), alerts in the Security tab |
+| `.github/workflows/reusable-terraform-format.yml` | code style: terraform fmt + bootstrap validate |
 | `.github/workflows/reusable-terraform-plan.yml` | plan one folder (read-only identity, PR comment, drift check) |
 | `.github/workflows/reusable-terraform-apply.yml` | apply one folder after approval (deploy identity) |
 | `.github/actions/terraform-setup` | install Terraform, init, validate |

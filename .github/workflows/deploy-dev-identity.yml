@@ -36,7 +36,7 @@ jobs:
   scan:
     name: Security scan
     if: github.ref == 'refs/heads/main'   # deploy only what is on main
-    uses: $/.github/workflows/reusable-scan.yml
+    uses: $/.github/workflows/reusable-security-scan.yml
     permissions:
       contents: read
       security-events: write
