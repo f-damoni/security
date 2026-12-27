@@ -53,7 +53,7 @@ data "azuread_client_config" "me" {}
 # ---------- resource group ----------
 resource "azurerm_resource_group" "rg" {
   name     = "rg-security-demo"
-  location = "westeurope"   # metadata only; resources go to northeurope
+  location = "westeurope" # metadata only; resources go to northeurope
   tags     = local.tags
 }
 
@@ -80,13 +80,13 @@ resource "azurerm_storage_account" "state" {
   https_traffic_only_enabled      = true
   min_tls_version                 = "TLS1_2"
   allow_nested_items_to_be_public = false
-  shared_access_key_enabled       = false   # Entra ID only
+  shared_access_key_enabled       = false # Entra ID only
   default_to_oauth_authentication = true
   tags                            = merge(local.tags, { purpose = "terraform-state" })
 
   blob_properties {
-    versioning_enabled = true                       # every state version is kept
-    delete_retention_policy { days = 30 }           # deleted state can be recovered
+    versioning_enabled = true             # every state version is kept
+    delete_retention_policy { days = 30 } # deleted state can be recovered
     container_delete_retention_policy { days = 30 }
   }
 }

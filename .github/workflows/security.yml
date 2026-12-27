@@ -1,208 +1,76 @@
 # =============================================================================
-# One workflow for everything: security scan -> plan -> approve -> apply
+# MAIN PIPELINE - decides WHEN to run and WHAT to run. The work itself lives in
+# reusable files:
+#   scan.yml       code checks for the whole repo (Trivy, zizmor, terraform fmt)
+#   terraform.yml  plan + apply for ONE Terraform folder (called once per folder)
+#   ../actions/terraform-setup   shared steps: install Terraform, init, validate
 #
-#   Pull request   : 1. scan   2. plan (posted as a comment on the PR)
+#   Pull request   : 1. scan   2. plan per folder (one PR comment per folder)
 #   Merge to main  : 1. scan   2. plan   3. WAIT for your Approve   4. apply
+#   Every night    : 1. scan   2. plan only - fails if Azure was changed by hand (drift)
 #   Run workflow   : same as merge to main (button in the Actions tab)
 #
 # If the scan finds a problem, nothing after it runs: no plan, no apply.
+# "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
 name: security-scan-and-deploy
 
-# ---- When does it run? ------------------------------------------------------
 on:
   pull_request:            # every pull request
   push:
     branches: [main]       # every merge to main
+  schedule:
+    - cron: "0 5 * * *"    # every night 05:00 UTC: drift check + fresh security scan
   workflow_dispatch:       # manual "Run workflow" button
 
-# ---- Security: the GitHub token can only READ the code by default. ----------
-# Each job below asks only for the extra rights it really needs.
+# The GitHub token can only READ the code by default.
+# Each job below gives the reusable workflow only the extra rights it needs.
 permissions:
   contents: read
 
-# ---- Only one run at a time, so two runs never change Azure at once. -------
-concurrency:
-  group: terraform-azure-dev
-  cancel-in-progress: false   # never kill a run that may be halfway through an apply
-
-# ---- Every "run:" step uses bash with "-eo pipefail": ----------------------
-# if any command fails (even inside "cmd | tee"), the step fails.
-defaults:
-  run:
-    shell: bash
-
-# ---- Settings shared by all jobs --------------------------------------------
-env:
-  # Trivy scanner image. Pinned by digest (sha256), so nobody can swap what runs
-  # by re-pushing the tag.
-  TRIVY_IMAGE: aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
-  # How Trivy is started: in Docker, with the repo mounted at the same path as on
-  # the runner, so the Security tab links each finding to the right file.
-  TRIVY: docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }}
-
-  TF_DIR: azure/1-storage/good   # the Terraform code that gets deployed
-  TF_VERSION: 1.9.8              # fixed Terraform version, same on every run
-
-  # Azure login with OIDC: GitHub gets a short-lived token from Azure on each run.
-  # No password or secret is stored in GitHub. These IDs are not secret.
-  # ARM_CLIENT_ID (which identity) is set per job: plan = read-only, apply = deploy.
-  ARM_USE_OIDC: "true"
-  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
 jobs:
-  # ===========================================================================
-  # JOB 1 - Security scan of all Terraform code in azure/.
-  # Must pass, otherwise plan and apply don't run.
-  # ===========================================================================
+  # ---- 1. Code checks for the whole repo. Must pass, or nothing else runs. ----
   scan:
-    name: Security scan (must pass)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10       # stop a hung job instead of running for 6 hours (default)
+    name: Security scan
+    uses: $/.github/workflows/scan.yml
     permissions:
       contents: read
-      security-events: write   # allowed to upload results to the Security tab
-    steps:
-      # Get the code. Actions are pinned by commit SHA (the comment shows the version),
-      # so a hijacked tag can't run other code. Dependabot proposes updates.
-      # persist-credentials: false = don't leave the GitHub token on disk.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
+      security-events: write   # upload results to the Security tab
 
-      # Scan and write a table (severity, line, problem, fix) to the run Summary.
-      # --exit-code 1 = fail the job if anything is found.
-      - name: Trivy - table with severity, line and fix
-        run: |
-          echo "## Security scan (must pass)" >> "$GITHUB_STEP_SUMMARY"
-          $TRIVY "$TRIVY_IMAGE" config -q --exit-code 1 \
-            --format template --template "@scripts/table.tpl" azure \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # Same scan in SARIF format, the format GitHub's Security tab understands.
-      # "if: always()" = run this even when the scan above failed.
-      - name: Trivy - SARIF for the Security tab
-        if: always()
-        run: |
-          $TRIVY "$TRIVY_IMAGE" config -q --format sarif -o trivy.sarif .
-
-      # Upload to Security -> Code scanning (free for public repos).
-      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        if: always()
-        with:
-          sarif_file: trivy.sarif
-          category: trivy
-
-  # ===========================================================================
-  # JOB 2 - Terraform plan: shows what WOULD be added, changed or deleted.
-  # Changes nothing in Azure. Uses the read-only "plan" identity.
-  # ===========================================================================
-  plan:
-    name: Terraform plan
-    needs: scan                # only runs if the security scan passed
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}   # read-only identity
+  # ---- 2. Plan (and on main: apply) for each Terraform folder, in parallel. ---
+  # TO ADD A FOLDER: add it to the list. It needs its own backend "key" (state file).
+  # azure/0-bootstrap is NOT here: it holds the pipeline's own identities and is
+  # applied locally by an admin.
+  terraform:
+    name: Terraform (${{ matrix.dir }})
+    needs: scan
+    strategy:
+      fail-fast: false         # one folder failing doesn't stop the others
+      matrix:
+        dir:
+          - azure/1-storage
+    uses: $/.github/workflows/terraform.yml
+    with:
+      working-directory: ${{ matrix.dir }}
     permissions:
       contents: read
-      id-token: write          # allowed to ask for the OIDC token to log in to Azure
-      pull-requests: write     # allowed to post the plan as a PR comment
+      id-token: write          # OIDC login to Azure
+      pull-requests: write     # plan comment on the PR
+
+  # ---- 3. One fixed check for branch protection: "All checks passed". ---------
+  # Green only if the scan and EVERY folder passed, however many folders there are.
+  all-checks:
+    name: All checks passed
+    needs: [scan, terraform]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-
-      # Install Terraform. Wrapper off = plain output, easier to read and parse.
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      # Download the Azure provider and connect to the state file in Azure Storage.
-      - name: Init
-        working-directory: ${{ env.TF_DIR }}
-        run: terraform init -input=false
-
-      # Compare the code with what's in Azure. Saves the result to "tfplan".
-      # -lock-timeout: wait up to 5 min if another run is using the state.
-      - name: Plan
-        working-directory: ${{ env.TF_DIR }}
-        run: |
-          terraform plan -input=false -no-color -lock-timeout=5m \
-            -out=tfplan | tee plan.txt
-
-      # Short summary: result line, table of resources (add / change / delete), full plan folded.
-      # Same script as the apply job, so both summaries look the same.
-      - name: Summary - what will be added, changed or deleted
-        working-directory: ${{ env.TF_DIR }}
-        run: |
-          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform plan" plan.txt tfplan > summary.md
-          cat summary.md >> "$GITHUB_STEP_SUMMARY"
-
-      # On a pull request: post the summary as a comment.
-      # --edit-last updates the same comment on each new push instead of adding more.
-      # The PR number is passed through env (not pasted into the script) as a safe habit.
-      - name: Post plan on the pull request
-        if: github.event_name == 'pull_request'
-        working-directory: ${{ env.TF_DIR }}
+      - name: Check every job passed
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: gh pr comment "$PR_NUMBER" --body-file summary.md --edit-last --create-if-none
-
-  # ===========================================================================
-  # JOB 3 - Apply: makes the changes in Azure.
-  #   - only on main (never from a pull request)
-  #   - waits for you to click "Approve" (rule on the azure-dev environment)
-  #   - uses the "deploy" identity, which Azure trusts ONLY from azure-dev
-  # ===========================================================================
-  apply:
-    name: Terraform apply (needs approval)
-    needs: plan
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    environment: azure-dev     # the job pauses here until you approve
-    timeout-minutes: 30        # counts after approval; waiting for approval doesn't count
-    env:
-      ARM_CLIENT_ID: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}   # deploy identity
-    permissions:
-      contents: read
-      id-token: write          # allowed to ask for the OIDC token to log in to Azure
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      - name: Init
-        working-directory: ${{ env.TF_DIR }}
-        run: terraform init -input=false
-
-      # Save a fresh plan right after approval. "concurrency" (top of file) makes sure
-      # nobody else changed the state in between, so it matches the plan you reviewed.
-      - name: Plan
-        working-directory: ${{ env.TF_DIR }}
+          SCAN: ${{ needs.scan.result }}
+          TF: ${{ needs.terraform.result }}
         run: |
-          terraform plan -input=false -no-color -lock-timeout=5m \
-            -out=tfplan | tee plan.txt
-
-      # Apply EXACTLY the saved plan file - nothing else can sneak in.
-      # (A saved plan applies without asking again; the human approval already happened.)
-      - name: Apply
-        working-directory: ${{ env.TF_DIR }}
-        run: terraform apply -input=false -no-color -lock-timeout=5m tfplan | tee apply.txt
-
-      # Same summary as the plan job: result line, table of what changed, full output.
-      # "if: always()" = also show it when the apply failed, to see what happened.
-      - name: Summary - what was added, changed or deleted
-        if: always()
-        working-directory: ${{ env.TF_DIR }}
-        run: |
-          [ -f tfplan ] || exit 0
-          bash "$GITHUB_WORKSPACE/scripts/tf-summary.sh" "Terraform apply" plan.txt tfplan apply.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "scan=$SCAN terraform=$TF"
+          [ "$SCAN" = "success" ] && [ "$TF" = "success" ]

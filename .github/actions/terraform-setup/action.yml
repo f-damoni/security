@@ -1,0 +1,43 @@
+# =============================================================================
+# REUSABLE STEPS (composite action): install Terraform, then optionally init + validate.
+# Used by scan.yml (format check, no Azure) and terraform.yml (plan / apply).
+#
+#   - uses: $/.github/actions/terraform-setup
+#     with:
+#       working-directory: azure/1-storage   # leave empty to only install Terraform
+#       backend: "true"                      # "false" = no Azure login, local check only
+# =============================================================================
+name: terraform-setup
+description: Install a fixed Terraform version, then init and validate a folder
+
+inputs:
+  terraform-version:
+    description: Terraform version, the same on every run
+    default: 1.9.8
+  working-directory:
+    description: Folder to init and validate. Empty = only install Terraform.
+    default: ""
+  backend:
+    description: '"true" = connect to the state in Azure (needs ARM_* login); "false" = local only'
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # Install Terraform. Pinned by commit SHA. Wrapper off = plain output, easier to parse.
+    - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    # Download providers (and connect to the state file when backend is "true"),
+    # then check syntax, references and types. Inputs go through env, not into the script.
+    - name: Init and validate
+      if: inputs.working-directory != ''
+      shell: bash
+      env:
+        DIR: ${{ inputs.working-directory }}
+        BACKEND: ${{ inputs.backend }}
+      run: |
+        terraform -chdir="$DIR" init -input=false -backend="$BACKEND"
+        terraform -chdir="$DIR" validate -no-color
