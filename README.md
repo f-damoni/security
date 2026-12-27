@@ -18,14 +18,14 @@ Each finding shows severity, file:line, problem and fix, e.g.:
 Accepted findings use `#trivy:ignore:<ID>` directly above the resource, with the
 reason in a comment (mostly to save cost in dev).
 
-## CI/CD - scan, plan, approve, apply - dev and prod
+## CI/CD - scan, plan, approve, apply - dev
 Free GitHub runners. Azure login uses OIDC, so no passwords are stored in GitHub.
 ## Folders
 | Folder | What |
 |---|---|
 | `bootstrap/` | state storage, resource groups and the GitHub identities. Applied once, locally, by an admin |
 | `env/dev/storage/`, `env/dev/identity/` | dev, one folder per part. Each calls a module, has its own state file and its own deploy workflow |
-| `env/prod/` | prod (storage). Split like dev later |
+| `env/prod/` | prod (storage). Not in the pipeline for now; code kept for later |
 | `modules/storage-account/` | secure, low-cost storage account |
 | `modules/managed-identity/` | user-assigned managed identity (free), with no rights by default |
 
@@ -35,10 +35,9 @@ Every Terraform folder uses the same files: `versions.tf` (versions + state back
 
 | Workflow | When | What runs |
 |---|---|---|
-| `checks.yml` | every PR, merge to `main`, every night | scan -> plan dev + prod (PR comment per env). Never changes Azure. Nightly: fails on **drift** |
+| `checks.yml` | every PR, merge to `main`, every night | scan -> plan each dev folder (PR comment per folder). Never changes Azure. Nightly: fails on **drift** |
 | `deploy-dev-storage.yml` | merge to `main` that changes `env/dev/storage`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
 | `deploy-dev-identity.yml` | merge to `main` that changes `env/dev/identity`, `modules/managed-identity` or the terraform workflows (or Run workflow by hand) | scan -> plan -> **your Approve** (azure-dev) -> apply |
-| `deploy-prod.yml` | merge to `main` that changes `env/prod`, `modules/storage-account` or the terraform workflows (or Run workflow by hand) | scan -> plan prod -> **your Approve** (azure-prod) -> apply |
 
 Reusable building blocks:
 
@@ -63,7 +62,7 @@ Where to see results:
 - **Pull request**: plan comment; new findings marked on the changed line
 - **Actions -> run -> Summary**: findings table (severity, line, problem, fix) and the plan
 - **Security -> Code scanning**: every finding as an alert, linked to the exact line
-- **Approve**: Actions -> deploy run -> "Review deployments" -> azure-dev / azure-prod -> Approve
+- **Approve**: Actions -> deploy run -> "Review deployments" -> azure-dev -> Approve
 
 Azure (North Europe): dev = `rg-security-demo`, prod = `rg-security-prod`, Terraform
 state in `sttfstate37fecb`. Cost: a few cents a month per environment.

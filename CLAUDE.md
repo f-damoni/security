@@ -11,15 +11,15 @@ Learning kit for security scanning and deployment of Azure Terraform in CI/CD. T
 
 ## Layout
 - `bootstrap` - state storage and the pipeline identities (applied locally, once).
-- `env/dev/<part>` - one folder per part of dev (`storage`, `identity`), each with its own backend `key` (`1-storage.tfstate` kept for storage, `dev-identity.tfstate`) and its own deploy workflow. `env/prod` is still one folder (storage, key `prod.tfstate`); split it the same way when the owner asks. Folders only call modules and set names/tags in `locals.tf`. Every folder is listed in the matrix in `checks.yml`.
+- `env/dev/<part>` - one folder per part of dev (`storage`, `identity`), each with its own backend `key` (`1-storage.tfstate` kept for storage, `dev-identity.tfstate`) and its own deploy workflow. `env/prod` is still one folder (storage, key `prod.tfstate`) and is NOT in any workflow for now (owner's choice); its `stsecprod37fecb` stays in Azure. Add prod back to the pipeline only when the owner asks. Folders only call modules and set names/tags in `locals.tf`. Every folder is listed in the matrix in `checks.yml`.
 - `modules/<name>` - reusable Terraform modules with the secure, low-cost settings built in (`modules/storage-account`, `modules/managed-identity`). Environments use modules instead of copying resources.
 - Every Terraform folder is split the same way: `versions.tf` (terraform + backend), `providers.tf`, `locals.tf`, `main.tf`, `outputs.tf`; modules add `variables.tf`; `moved.tf` / `imports.tf` only when needed. Bootstrap also has `identities.tf`. When moving a resource into a module, add a `moved` block so it isn't re-created.
 - No `bad` examples for now (removed on request); add them back only if the owner asks.
 - `scripts/scan.sh <folder>` runs Trivy (misconfig + secret) in Docker; `scripts/table.tpl` formats findings as severity / line / problem / fix; `scripts/tf-summary.sh` writes the same plan/apply summary for both jobs.
 - Two environments, dev and prod, built from the same modules.
 - Workflows are split into reusable files; keep it that way and put new logic in a reusable file, not in an entry workflow:
-  - `.github/workflows/checks.yml` - entry: PR, push to main, nightly. Scan + plan dev and prod, never applies. Gate job "All checks passed" is the required check.
-  - `.github/workflows/deploy-dev-storage.yml`, `deploy-dev-identity.yml`, `deploy-prod.yml` - entry, one per folder: automatic on a merge to main that changes that folder, the module it calls or the terraform workflows, or manual Run workflow. Scan -> plan -> approval (`azure-dev` / `azure-prod`) -> apply.
+  - `.github/workflows/checks.yml` - entry: PR, push to main, nightly. Scan + plan every dev folder, never applies. Gate job "All checks passed" is the required check.
+  - `.github/workflows/deploy-dev-storage.yml`, `deploy-dev-identity.yml` - entry, one per folder: automatic on a merge to main that changes that folder, the module it calls or the terraform workflows, or manual Run workflow. Scan -> plan -> approval (`azure-dev`) -> apply.
   - `.github/workflows/reusable-scan.yml` - reusable: Trivy, zizmor, terraform fmt, bootstrap validate, SARIF upload.
   - `.github/workflows/reusable-terraform-plan.yml` - reusable: plan `env/<environment>` (PR comment per env, nightly drift check). Read-only identity.
   - `.github/workflows/reusable-terraform-apply.yml` - reusable: apply `env/<environment>` after approval, main only. Deploy identity.

@@ -1,15 +1,16 @@
 # =============================================================================
 # CHECK PIPELINE - runs on every PR, every merge to main, and every night.
-# Scans the code and PLANS dev and prod. It never changes Azure.
-# Deploying is separate and manual: deploy-dev.yml and deploy-prod.yml.
+# Scans the code and PLANS every dev folder. It never changes Azure.
+# Deploying is separate: deploy-dev-storage.yml and deploy-dev-identity.yml.
+# Prod is not in the pipeline for now (env/prod code is kept for later).
 #
-#   Pull request   : scan -> plan dev + prod (one PR comment per environment)
-#   Merge to main  : scan -> plan dev + prod
-#   Every night    : scan -> plan dev + prod; fails if Azure was changed by hand (drift)
+#   Pull request   : scan -> plan each dev folder (one PR comment per folder)
+#   Merge to main  : scan -> plan each dev folder
+#   Every night    : scan -> plan each dev folder; fails if Azure was changed by hand (drift)
 #
 # The work lives in reusable files:
 #   reusable-scan.yml           code checks (Trivy, zizmor, terraform fmt)
-#   reusable-terraform-plan.yml   plan one environment (env/dev, env/prod)
+#   reusable-terraform-plan.yml   plan one folder (e.g. env/dev/storage)
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
 name: checks
@@ -47,7 +48,6 @@ jobs:
         include:
           - { env: dev, folder: env/dev/storage }
           - { env: dev, folder: env/dev/identity }
-          - { env: prod, folder: env/prod }
     uses: $/.github/workflows/reusable-terraform-plan.yml
     with:
       environment: ${{ matrix.env }}
