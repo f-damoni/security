@@ -15,8 +15,8 @@ on:
     branches: [main]
     paths:
       - "helm/demo-app/**"                             # the chart
-      - ".github/workflows/deploy-dev-helm.yml"        # this file
       - ".github/workflows/reusable-helm-*.yml"        # how Helm runs
+  # A change to this file alone doesn't start a deploy: use Run workflow if needed.
   workflow_dispatch:       # manual "Run workflow" button
 
 permissions:

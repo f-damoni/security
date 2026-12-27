@@ -1,5 +1,5 @@
 # =============================================================================
-# REUSABLE WORKFLOW: TERRAFORM FORMAT - code style, not security. Called by checks.yml.
+# REUSABLE WORKFLOW: TERRAFORM FORMAT - code style, not security. Called by pr-and-nightly-checks.yml.
 #   fmt      : all Terraform code uses the standard layout
 #   validate : bootstrap is valid (the other folders are validated before each plan)
 # No Azure login needed. Fix the layout locally with: terraform fmt -recursive
