@@ -1,15 +1,18 @@
 # =============================================================================
-# PR CHECKS - runs on EVERY pull request. Small and always the same:
-#   security scan (Trivy + zizmor: Terraform, Helm, secrets, workflows) -> "All checks passed"
-# "All checks passed" is the required check: red = merge blocked.
+# PR CHECKS - the ONE workflow for pull requests. Never changes Azure.
 #
-# Plans run in the deploy workflows on PRs that touch their files:
-#   deploy-dev-storage.yml / deploy-dev-identity.yml  Terraform format + plan (PR comment)
-#   deploy-dev-helm.yml                               Helm validate, security, plan
-# The nightly scan of everything is nightly-scan.yml.
+#   What changed?          -> which parts this PR touches
+#   Security scan          -> ALWAYS, once (Trivy: Terraform, Helm, secrets; zizmor: workflows)
+#   Terraform format + plan-> only if Terraform changed (PR comment per folder)
+#   Helm validate/security/plan -> only if the Helm chart changed (PR comments)
+#   All checks passed      -> the required check: scan AND every plan must pass;
+#                             a part the PR didn't touch counts as "skipped" = OK
+#
+# Deploying is separate: deploy-dev-*.yml run only on main, after your Approve.
+# Every night: nightly-scan.yml checks everything + drift.
 # "$/" = a file in THIS repo at the exact commit that is running (no checkout needed).
 # =============================================================================
-name: PR checks - security scan (no deploy)
+name: PR checks - scan + plan (no deploy)
 
 on:
   pull_request:            # every pull request
@@ -20,7 +23,15 @@ permissions:
   contents: read
 
 jobs:
-  # Security scan of the whole repo: Terraform, Helm chart, secrets, workflows.
+  # ---- What does this PR change? -------------------------------------------
+  changes:
+    name: What changed
+    uses: $/.github/workflows/reusable-changes.yml
+    permissions:
+      contents: read
+      pull-requests: read      # list the PR's files
+
+  # ---- Security scan of the whole repo: always, once. ----------------------
   scan:
     name: Security scan
     uses: $/.github/workflows/reusable-security-scan.yml
@@ -28,10 +39,72 @@ jobs:
       contents: read
       security-events: write   # upload results to the Security tab
 
-  # One fixed check for branch protection: green only if the scan passed.
+  # ---- Terraform: only if Terraform changed. -------------------------------
+  tf-format:
+    name: Terraform format
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    uses: $/.github/workflows/reusable-terraform-format.yml
+    permissions:
+      contents: read
+
+  # The ONE list of Terraform folders for PRs (same as nightly-scan.yml).
+  tf-plan:
+    name: Plan ${{ matrix.folder }}
+    needs: [changes, scan, tf-format]
+    if: needs.changes.outputs.terraform == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { env: dev, folder: env/dev/storage }
+          - { env: dev, folder: env/dev/identity }
+    uses: $/.github/workflows/reusable-terraform-plan.yml
+    with:
+      environment: ${{ matrix.env }}
+      folder: ${{ matrix.folder }}
+    permissions:
+      contents: read
+      id-token: write          # OIDC login to Azure (read-only plan identity)
+      pull-requests: write     # plan comment on the PR
+
+  # ---- Helm: only if the chart or Helm workflows changed. ------------------
+  helm-validate:
+    name: Helm validate
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+    uses: $/.github/workflows/reusable-helm-validate.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+
+  helm-security:
+    name: Helm security
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+    uses: $/.github/workflows/reusable-helm-security.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # findings as a PR comment
+
+  helm-plan:
+    name: Helm plan
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+    uses: $/.github/workflows/reusable-helm-plan.yml
+    with:
+      chart: helm/demo-app
+    permissions:
+      contents: read
+      pull-requests: write     # what would change, as a PR comment
+
+  # ---- One fixed check for branch protection: "All checks passed". ---------
   all-checks:
     name: All checks passed
-    needs: [scan]
+    needs: [changes, scan, tf-format, tf-plan, helm-validate, helm-security, helm-plan]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -39,7 +112,22 @@ jobs:
       - name: Check every job passed
         shell: bash
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          TF_CHANGED: ${{ needs.changes.outputs.terraform }}
+          HELM_CHANGED: ${{ needs.changes.outputs.helm }}
+          CHANGES: ${{ needs.changes.result }}
+          SCAN: ${{ needs.scan.result }}
+          TF_FORMAT: ${{ needs.tf-format.result }}
+          TF_PLAN: ${{ needs.tf-plan.result }}
+          HELM_VALIDATE: ${{ needs.helm-validate.result }}
+          HELM_SECURITY: ${{ needs.helm-security.result }}
+          HELM_PLAN: ${{ needs.helm-plan.result }}
         run: |
-          echo "results: $RESULTS"
-          for r in $RESULTS; do [ "$r" = "success" ] || exit 1; done
+          echo "changed: terraform=$TF_CHANGED helm=$HELM_CHANGED"
+          echo "changes=$CHANGES scan=$SCAN tf-format=$TF_FORMAT tf-plan=$TF_PLAN"
+          echo "helm-validate=$HELM_VALIDATE helm-security=$HELM_SECURITY helm-plan=$HELM_PLAN"
+          # passed, or skipped because the PR didn't touch that part
+          ok() { [ "$1" = "success" ] || { [ "$1" = "skipped" ] && [ "$2" = "false" ]; }; }
+          [ "$CHANGES" = "success" ] && [ "$SCAN" = "success" ] \
+            && ok "$TF_FORMAT" "$TF_CHANGED" && ok "$TF_PLAN" "$TF_CHANGED" \
+            && ok "$HELM_VALIDATE" "$HELM_CHANGED" && ok "$HELM_SECURITY" "$HELM_CHANGED" \
+            && ok "$HELM_PLAN" "$HELM_CHANGED"

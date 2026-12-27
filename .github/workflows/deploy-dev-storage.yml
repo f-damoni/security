@@ -1,12 +1,12 @@
 # =============================================================================
-# DEPLOY DEV STORAGE (env/dev/storage) - runs on a PR or merge to main that changes it
+# DEPLOY DEV STORAGE (env/dev/storage) - starts by itself when a merge to main changes it
 # (see "paths" below), or by hand: Actions -> "Deploy dev - storage (Terraform)" -> Run workflow (main).
 #
-#   PR    : scan + format -> plan (PR comment). Never applies.
-#   main  : scan -> plan env/dev/storage -> WAIT for your Approve (azure-dev) -> apply
+#   scan -> plan env/dev/storage -> WAIT for your Approve (azure-dev) -> apply
 #
-# Apply runs only on main (checked in reusable-terraform-apply.yml), so a PR can't
-# deploy. Only the dev deploy identity is used: it has no rights on other environments.
+# Pull requests are checked by pr-checks.yml; this file only deploys main.
+# Apply also checks it runs on main (reusable-terraform-apply.yml).
+# Only the dev deploy identity is used: it has no rights on other environments.
 # =============================================================================
 name: Deploy dev - storage (Terraform)
 
@@ -21,20 +21,12 @@ on:
       - ".github/workflows/deploy-dev-storage.yml"     # this file
       - ".github/workflows/reusable-terraform-*.yml"   # how plan / apply run
       - ".github/actions/terraform-setup/**"
-  # Pull request that changes the same files: scan + plan only (PR comment), never apply.
-  pull_request:
-    paths:
-      - "env/dev/storage/**"                           # this folder
-      - "modules/storage-account/**"                   # the module it calls
-      - ".github/workflows/deploy-dev-storage.yml"     # this file
-      - ".github/workflows/reusable-terraform-*.yml"   # how plan / apply run
-      - ".github/actions/terraform-setup/**"
   workflow_dispatch:       # manual "Run workflow" button (e.g. to re-deploy)
 
 permissions:
   contents: read
 
-# One run at a time per branch (main deploys never wait behind a PR); a second run waits.
+# One deploy at a time; a second run waits instead of running in parallel.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -48,17 +40,10 @@ jobs:
       contents: read
       security-events: write
 
-  # Terraform code style + bootstrap validate (only runs when Terraform changes).
-  format:
-    name: Terraform format
-    uses: $/.github/workflows/reusable-terraform-format.yml
-    permissions:
-      contents: read
-
   # Plan with the read-only identity, so you see what will change before approving.
   plan:
     name: Plan env/dev/storage
-    needs: [scan, format]
+    needs: scan
     uses: $/.github/workflows/reusable-terraform-plan.yml
     with:
       environment: dev
@@ -66,7 +51,7 @@ jobs:
     permissions:
       contents: read
       id-token: write          # OIDC login to Azure (read-only plan identity)
-      pull-requests: write     # required by the plan workflow (only used on PRs)
+      pull-requests: write     # required by the plan workflow (PR comments; unused on main)
 
   # Waits for your Approve on azure-dev, then applies with the dev deploy identity.
   apply:

@@ -1,9 +1,8 @@
 # =============================================================================
-# DEPLOY DEV - demo-app (Helm). Runs on a PR or merge to main that changes the
+# DEPLOY DEV - demo-app (Helm). Starts by itself when a merge to main changes the
 # chart, or by hand: Actions -> "Deploy dev - demo-app (Helm)" -> Run workflow (main).
 #
-#   PR    : security scan -> Helm validate + security -> Helm plan (PR comments). Never applies.
-#   main  : the same -> WAIT for your Approve (azure-dev) -> Helm apply
+#   the same -> WAIT for your Approve (azure-dev) -> Helm apply
 #
 # There is NO AKS yet: the apply job is skipped (nothing installed) until the
 # repo variable AKS_CLUSTER_NAME is set. See reusable-helm-apply.yml.
@@ -13,11 +12,6 @@ name: Deploy dev - demo-app (Helm)
 on:
   push:
     branches: [main]
-    paths:
-      - "helm/demo-app/**"                             # the chart
-      - ".github/workflows/reusable-helm-*.yml"        # how Helm runs
-  # Pull request that changes the same files: scan + plan only (PR comment), never apply.
-  pull_request:
     paths:
       - "helm/demo-app/**"                             # the chart
       - ".github/workflows/reusable-helm-*.yml"        # how Helm runs
