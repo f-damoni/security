@@ -34,7 +34,7 @@ resource "azurerm_storage_account" "this" {
 
   # --- encryption in transit ---
   https_traffic_only_enabled = true
-  min_tls_version            = "TLS1_2"
+  min_tls_version            = "TLS1_0" # DEMO: insecure on purpose - old TLS can be broken
 
   # --- who can get in ---
   allow_nested_items_to_be_public = false # no anonymous blob access
