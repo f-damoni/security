@@ -61,7 +61,7 @@ Each environment has its own deploy identity: the dev one can't touch prod.
 
 To add a new part: write (or reuse) a module in `modules/`, create a folder like
 `env/dev/<part>` that calls it (own backend `key`), add the folder to the matrix in
-`pr-checks.yml`, and copy a `deploy-dev-<part>.yml` with the new folder and paths.
+`nightly-scan.yml`, and copy a `deploy-dev-<part>.yml` with the new folder and paths.
 
 Plan and apply show the same summary: the result line, a table with each resource as
 **add**, **change** or **delete**, and the full output folded. The apply job saves a
